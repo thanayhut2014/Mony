@@ -130,6 +130,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 </div>
 <div id="settings" hidden>
 <h2>ชื่อของคุณบนสลิป</h2><input id="myName" placeholder="ชื่อ นามสกุล (หลายแบบคั่นด้วย , )" aria-label="ชื่อของคุณบนสลิป">
+<div class="row"><button id="recheck">ตรวจประเภทสลิปที่บันทึกแล้วใหม่</button></div><p id="rmsg" role="status"></p>
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
 <div class="row"><input id="bName" placeholder="ชื่อบิล" aria-label="ชื่อบิล"></div>
@@ -403,10 +404,10 @@ function getWorker(){
  if(!worker)worker=Tesseract.createWorker(['tha','eng'],1,{logger:m=>onOcr(m)}).catch(e=>{worker=null;throw e});
  return worker;
 }
-function progress(text,pct){$('loadText').textContent=text;$('loadBar').value=pct}
+function progress(text,pct){pct=Math.max(pct,$('loadBar').value);$('loadBar').value=pct;$('loadText').textContent=text+' · รวม '+Math.floor(pct)+'%'}
 function startLoad(){
  const t=Date.now(),tick=()=>$('loadTime').textContent='ผ่านไป '+Math.round((Date.now()-t)/1000)+' วินาที';
- clearInterval(timer);timer=setInterval(tick,1000);tick();$('load').hidden=false;progress('กำลังเตรียม',0);
+ clearInterval(timer);timer=setInterval(tick,1000);tick();$('load').hidden=false;$('loadBar').value=0;progress('กำลังเตรียม',0);
  $('file').disabled=$('save').disabled=$('readPaste').disabled=true;
 }
 function endLoad(){clearInterval(timer);onOcr=()=>{};$('load').hidden=true;$('file').disabled=$('save').disabled=$('readPaste').disabled=false}
@@ -417,7 +418,7 @@ async function shrink(file){
 }
 async function ocr(file,i,n){
  const at=p=>(i+p)/n*100,label=n>1?'ใบที่ '+(i+1)+' จาก '+n+': ':'';
- onOcr=m=>{const reading=m.status==='recognizing text';progress(label+(reading?'กำลังอ่านข้อความ '+Math.round(m.progress*100)+'%':'กำลังโหลดตัวอ่าน (ครั้งแรกจะนานกว่าปกติ)'),at(reading?.2+m.progress*.8:.1))};
+ onOcr=m=>{const reading=m.status==='recognizing text';progress(label+(reading?'กำลังอ่านข้อความ':'กำลังโหลดตัวอ่าน (ครั้งแรกจะนานกว่าปกติ)'),at(reading?.2+m.progress*.8:.1))};
  progress(label+'กำลังเตรียมรูปและตัวอ่าน',at(0));
  const w=await getWorker();
  return (await w.recognize(await shrink(file))).data;
@@ -434,16 +435,21 @@ function findAmount(text){
 }
 // ลบช่องว่าง จุด และสระบน/ล่างกับวรรณยุกต์ ที่ OCR มักอ่านพลาด
 const norm=t=>t.toLowerCase().replace(/[\s.\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g,'');
+// หาตำแหน่งชื่อแบบยอมให้ OCR อ่านผิดได้ประมาณ 1 ใน 4 ตัว
+function fuzzy(t,w){
+ const k=Math.floor(w.length/4),hits=[];let col=Array.from({length:w.length+1},(_,i)=>i),last=-99;
+ for(let j=0;j<t.length;j++){
+  let diag=col[0];
+  for(let i=1;i<=w.length;i++){const up=col[i];col[i]=Math.min(diag+(w[i-1]===t[j]?0:1),up+1,col[i-1]+1);diag=up}
+  if(col[w.length]<=k){if(j-last>w.length)hits.push(Math.max(0,j-w.length+1));last=j}
+ }
+ return hits;
+}
 function nameSpots(t,names){
  const spots=[];
  for(const full of names.split(',')){
-  const [first,last]=full.trim().replace(/^(นางสาว|นาย|นาง|น\.ส\.|mr\.?\s|mrs\.?\s|miss\s|ms\.?\s)\s*/i,'').split(/\s+/);
-  const f=norm(first||''),l=norm(last||'');if(f.length<2)continue;
-  for(let i=t.indexOf(f);i>=0;i=t.indexOf(f,i+f.length)){
-   const next=t[i+f.length];
-   // นามสกุลบนสลิปมักถูกย่อ จึงเทียบแค่ตัวแรก
-   if(!l||!next||next===l[0]||next===l.replace(/^[เแโใไ]/,"")[0]||!/[a-zก-ฮเแโใไ]/.test(next)||/^(ธ|ธนาคาร|bank|x)/.test(t.slice(i+f.length)))spots.push(i);
-  }
+  const [first,...rest]=full.trim().replace(/^(นางสาว|นาย|นาง|น\.ส\.|mr\.?\s|mrs\.?\s|miss\s|ms\.?\s)\s*/i,'').split(/\s+/);
+  for(const w of [norm(first||''),norm(rest.join(''))])if(w.length>=4||(w.length>=2&&w===norm(first)))spots.push(...fuzzy(t,w));
  }
  return spots.sort((a,b)=>a-b);
 }
@@ -457,7 +463,27 @@ function guessType(text,name){
  return spots[0]<split?'out':'in';
 }
 $('myName').value=plan.myName||'';
-$('myName').onchange=()=>{plan.myName=$('myName').value.trim();savePlan()};
+async function recheck(){
+ const list=items.filter(x=>x.slip&&x.hasImg);
+ if(!plan.myName){$('rmsg').textContent='ใส่ชื่อบัญชีก่อน';return}
+ if(!list.length){$('rmsg').textContent='ยังไม่มีสลิปที่บันทึกไว้';return}
+ if($('file').disabled)return;
+ const types=new Map();let unknown=0;
+ startLoad();$('rmsg').textContent='';
+ $('recheck').before($('load'));
+ try{
+  for(let i=0;i<list.length;i++){
+   try{const blob=await idb('readonly',o=>o.get(list[i].slip)),g=guessType((await ocr(blob,i,list.length)).text,plan.myName);
+    if(g)types.set(list[i].id,g);else unknown++}
+   catch(e){unknown++}
+  }
+  let changed=0;
+  const next=items.map(x=>{const t=types.get(x.id);if(!t||t===x.type)return x;changed++;return {...x,type:t,cat:t==='in'?'อื่นๆ':x.cat}});
+  if(store(next)){render();$('rmsg').textContent='ตรวจ '+list.length+' ใบ เปลี่ยนประเภท '+changed+' รายการ อ่านชื่อไม่เจอ '+unknown+' ใบ'}
+ }finally{endLoad();$('preview').before($('load'))}
+}
+$('recheck').onclick=recheck;
+$('myName').onchange=()=>{plan.myName=$('myName').value.trim();savePlan();if(plan.myName){recheck()}};
 function findDate(text){
  const M=['มค','กพ','มีค','เมย','พค','มิย','กค','สค','กย','ตค','พย','ธค'];
  const t=text.replace(/[.\s]/g,'');
@@ -486,18 +512,19 @@ async function scanMany(files){
     card.className='card';if(isText){img.textContent=f;img.style.cssText='max-height:120px;overflow:auto;white-space:pre-wrap;font-size:12px'}else{img.src=URL.createObjectURL(f);img.alt='สลิปใบที่ '+(i+1);img.style.cssText='max-height:180px;max-width:100%'}
     amount.type='number';amount.step='0.01';amount.inputMode='decimal';amount.placeholder='จำนวนเงิน';amount.value=amt?amt.toFixed(2):'';
     date.type='date';date.value=findDate(data.text)||iso(isText?new Date():new Date(f.lastModified));
-    type.removeAttribute('id');const guess=guessType(data.text,plan.myName);if(guess){type.value=guess;if(guess==='in')cat.value='อื่นๆ'}
+    type.removeAttribute('id');const guess=guessType(data.text,plan.myName);type.prepend(new Option('เลือกประเภท',''));type.value=guess||'';if(guess==='in')cat.value='อื่นๆ';
+    const raw=el('details');raw.append(el('summary','ข้อความที่อ่านได้'),el('pre',data.text));raw.lastChild.style.cssText='white-space:pre-wrap;font-size:12px';
     const flag=el('p',guess?'ตั้งอัตโนมัติ: '+{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง (ไม่นับยอด)'}[guess]:plan.myName?'ไม่พบชื่อบัญชีในสลิป กรุณาเลือกประเภทเอง':'ยังไม่ได้ตั้งชื่อบัญชี (ตั้งค่า) กรุณาเลือกประเภทเอง');cat.removeAttribute('id');note.placeholder='บันทึกช่วยจำ';
     const item={slip,amount,date,type,cat,note};
     drop.onclick=()=>{queue.splice(queue.indexOf(item),1);pending.delete(slip);card.remove();if(!queue.length){clearSlips();$('status').textContent='ลบสลิปออกหมดแล้ว'}};
-    card.append(img,flag,amount,date,type,cat,note,drop);box.append(card);queue.push(item);
+    card.append(img,flag,amount,date,type,cat,note,raw,drop);box.append(card);queue.push(item);
    }catch(err){failed++}
   }
   $('status').textContent='อ่านได้ '+queue.length+' ใบ ข้ามใบซ้ำ '+skipped+' ใบ อ่านไม่สำเร็จ '+failed+' ใบ ตรวจยอดแล้วกดบันทึกทั้งหมด';
   if(queue.length){
    const all=el('button','บันทึกทั้งหมด');all.className='primary';
    all.onclick=()=>{
-    if(queue.some(q=>!(+q.amount.value>0)||!q.date.value)){$('status').textContent='มีใบที่ยังไม่มียอดหรือวันที่ กรอกให้ครบก่อน';return}
+    if(queue.some(q=>!(+q.amount.value>0)||!q.date.value||!q.type.value)){$('status').textContent='มีใบที่ยังไม่มียอด วันที่ หรือประเภท กรอกให้ครบก่อน';return}
     busy('กำลังบันทึก',()=>{
     const now=Date.now(),add=queue.map((q,i)=>({id:now+i,type:q.type.value,amount:+q.amount.value,date:q.date.value,cat:q.cat.value,note:q.note.value.trim(),slip:q.slip}));
     if(!store([...items,...add]))return;

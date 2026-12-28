@@ -831,5 +831,251 @@ $('coName').onchange=()=>{plan.coName=$('coName').value.trim();savePlan();applyC
 $('month').value=thisCycle();trimDigits();savePlan();showLock();
 $('busy').hidden=true;
 </script>
+<style>
+body{background:radial-gradient(circle at 90% 0,#2b1055,var(--bg) 45%) fixed;padding-bottom:calc(env(safe-area-inset-bottom) + 84px)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:5;margin:0;background:#100a1cf5;border-top:1px solid var(--line);padding:6px 6px calc(env(safe-area-inset-bottom) + 6px)}
+nav button{flex:1;font-size:12px;border:0;background:none}
+.brand{font-size:20px;font-weight:700;margin:0 0 10px}.brand b{color:#c084fc}
+.card{border-radius:16px;background:linear-gradient(150deg,#1d1433,#110c1e)}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.kpis>div{border:1px solid var(--line);border-radius:14px;padding:10px;background:#171025;min-width:0}
+.kpis>.wide{grid-column:1/-1;background:linear-gradient(135deg,#4c1d95,#2a1250);box-shadow:0 0 18px #a855f755}
+.kpis b{display:block;font-size:19px;overflow-wrap:anywhere}.kpis .wide b{font-size:30px}
+.donut{width:150px;height:150px;border-radius:50%;margin:8px auto;display:grid;place-items:center}
+.donut span{width:108px;height:108px;border-radius:50%;background:#171025;display:grid;place-items:center;text-align:center;font-weight:700;font-size:14px}
+.kv{display:flex;justify-content:space-between;gap:8px;padding:5px 0}.kv small{display:block}
+.meter{height:8px;border-radius:4px;background:var(--line);overflow:hidden}.meter i{display:block;height:100%}
+.chips{display:flex;gap:6px}.chips button{font-size:13px;padding:6px}
+</style>
+<script>
+{
+const oldNow=renderNow,COL=['#f472b6','#60a5fa','#4ade80','#fbbf24','#c084fc','#94a3b8'];let filter='';
+renderNow=function(){
+ oldNow();
+ if(($('period').value||'month')!=='month')return;
+ const month=$('pMonth').value,prevMonth=addMonth(month,-1),of=m=>items.filter(x=>pd(x).startsWith(m));
+ const total=(l,t)=>l.reduce((a,x)=>a+(x.type===t?x.amount:0),0);
+ const list=of(month),prev=of(prevMonth),tin=total(list,'in'),tout=total(list,'out'),move=total(list,'move');
+ const card=title=>{const c=node('div','','card');if(title)c.append(node('h2',title));return c};
+ const kv=(w,a,b,cls)=>{const r=node('div','','kv');r.append(node('span',a),node('strong',b,cls));w.append(r);return r};
+ const meter=(w,pct,color)=>{const m=node('div','','meter'),i=node('i');i.style.width=Math.max(0,Math.min(100,pct))+'%';i.style.background=color;m.append(i);w.append(m)};
+ const change=t=>{const p=total(prev,t);if(!p)return 'ไม่มีข้อมูลเดือนก่อน';const v=(total(list,t)-p)/p*100;return (v>=0?'▲ +':'▼ ')+v.toFixed(1)+'% จากเดือนก่อน'};
+ const out=[],kpis=node('div','','kpis');
+ const kpi=(t,v,sub,cls)=>{const d=node('div','',cls);d.append(node('span',t),node('b',money(v)+' ฿'),node('small',sub));kpis.append(d)};
+ if(accounts().length)kpi('ยอดเงินรวมทุกบัญชี (ปัจจุบัน)',accounts().reduce((t,a)=>t+balance(a),0),accounts().length+' บัญชี','wide');
+ kpi('รายรับ',tin,change('in'),'in');kpi('รายจ่าย',tout,change('out'),'out');
+ kpi('โอนระหว่างบัญชี',move,'ไม่รวมในรับจ่าย');kpi('คงเหลือสุทธิ',tin-tout,tin?((tin-tout)/tin*100).toFixed(1)+'% ของรายรับ':'ยังไม่มีรายรับ');
+ out.push(kpis);
+ const limit=plan.mode==='manual'?(plan.monthly||(plan.daily||0)*cycle(month).length):Math.max(0,tin-plan.goal);
+ if(limit){const c=card('งบประมาณเดือนนี้'),p=tout/limit*100;kv(c,'ใช้ไป '+money(tout)+' / '+money(limit),p.toFixed(1)+'%',p>100?'out':'in');meter(c,p,p>100?'var(--out)':'#a855f7');out.push(c)}
+ const slip=node('button','นำเข้าสลิป (เลือกได้หลายใบ)','primary');slip.style.marginTop='12px';slip.onclick=()=>{tab('home');openSlipSheet();$('file').click()};out.push(slip);
+ if(accounts().length){const c=card('ยอดเงินแต่ละบัญชี');accounts().forEach(a=>kv(c,acctName(a.id),money(balance(a))+' ฿'));out.push(c)}
+ {const c=card('แนวโน้มรายรับ - รายจ่าย 6 เดือน'),data=[-5,-4,-3,-2,-1,0].map(n=>{const k=addMonth(month,n),l=of(k);return [k,total(l,'in'),total(l,'out')]});
+  const max=Math.max(1,...data.flatMap(d=>[d[1],d[2]])),h=v=>v/max*110;let svg='';
+  data.forEach(([k,i,o],n)=>{const x=n*50+8;svg+=`<rect x="${x}" y="${120-h(i)}" width="15" height="${h(i)}" rx="3" fill="#4ade80"/><rect x="${x+18}" y="${120-h(o)}" width="15" height="${h(o)}" rx="3" fill="#fb7185"/><text x="${x+16}" y="138" text-anchor="middle" font-size="11" fill="#b0a5c9">${new Date(k+'-01T12:00').toLocaleDateString('th-TH',{month:'short'})}</text>`});
+  const g=node('div');g.innerHTML=`<svg viewBox="0 0 300 145" width="100%" role="img" aria-label="รายรับรายจ่าย 6 เดือน">${svg}</svg>`;c.append(g,node('small','เขียว = รายรับ แดง = รายจ่าย แท่งสูงสุด '+money(max===1?0:max)+' ฿'));out.push(c)}
+ const cats=Object.entries(list.reduce((o,x)=>(x.type==='out'&&(o[x.cat]=(o[x.cat]||0)+x.amount),o),{})).sort((a,b)=>b[1]-a[1]);
+ if(cats.length){const c=card('สัดส่วนรายจ่ายตามหมวดหมู่'),d=node('div','','donut');let at=0;
+  d.style.background='conic-gradient('+cats.map(([k,v],i)=>{const f=at;at+=v/tout*100;return `${COL[i%6]} ${f}% ${at}%`}).join(',')+')';
+  d.append(node('span',money(tout)+' ฿'));c.append(d);
+  cats.forEach(([k,v],i)=>{kv(c,'● '+k+' '+(v/tout*100).toFixed(1)+'%',money(v)).firstChild.style.color=COL[i%6]});out.push(c)}
+ {const c=card('กระแสเงินสด'),max=Math.max(1,tin,tout,move);[['รายรับ',tin,'#4ade80'],['รายจ่าย',tout,'#fb7185'],['โอนภายใน',move,'#c084fc']].forEach(([a,v,col])=>{kv(c,a,money(v));meter(c,v/max*100,col)});out.push(c)}
+ const budgets=Object.entries(plan.budget).filter(([,b])=>b>0);
+ if(budgets.length){const c=card('งบตามหมวดหมู่');budgets.forEach(([k,b])=>{const v=spent(month,k),p=v/b*100;kv(c,k,money(v)+' / '+money(b));meter(c,p,p>=90?'var(--out)':'var(--in)')});out.push(c)}
+ {const c=card('วิเคราะห์การเงิน'),tips=['รายรับ: '+change('in'),'รายจ่าย: '+change('out')];
+  if(cats.length)tips.push('จ่ายหมวด '+cats[0][0]+' สูงสุด '+(cats[0][1]/tout*100).toFixed(1)+'%');
+  if(tin)tips.push(tin<tout?'รายจ่ายเกินรายรับ '+money(tout-tin)+' ฿':'เหลือ '+((tin-tout)/tin*100).toFixed(1)+'% ของรายรับ');
+  budgets.forEach(([k,b])=>{const v=spent(month,k);if(v>=b*.9)tips.push('งบ'+k+(v>b?' เกินแล้ว':' ใกล้เต็ม'))});
+  tips.forEach(t=>c.append(node('p',t)));out.push(c)}
+ {const c=card('รายการล่าสุด'),chips=node('div','','chips');
+  for(const [v,t] of [['','ทั้งหมด'],['in','รับ'],['out','จ่าย'],['move','โอน']]){const b=node('button',t,v===filter?'primary':'');b.onclick=()=>{filter=v;renderNow()};chips.append(b)}
+  c.append(chips);
+  const rows=list.filter(x=>!filter||x.type===filter).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id).slice(0,5);
+  if(!rows.length)c.append(node('p','ยังไม่มีรายการ'));
+  rows.forEach(x=>{const r=kv(c,x.note||x.cat,({in:'+',out:'−',move:'⇄ '}[x.type])+money(x.amount),x.type);r.firstChild.append(node('small',x.date+' '+x.cat));if(x.hasImg)c.append(slipButton(x))});out.push(c)}
+ const more=node('details','','card');more.append(node('summary','รายละเอียดเพิ่มเติม'),...$('nowBody').children);out.push(more);
+ $('nowBody').replaceChildren(...out);
+};
+$('tabNow').textContent='หน้าหลัก';$('tabHome').textContent='บันทึก';
+document.querySelector('nav').prepend($('tabNow'));
+const h=node('p','LUNAR FINANCE ','brand');h.append(node('b','Pro'));document.querySelector('main').prepend(h);
+$('pMonth').value=$('month').value;renderNow();tab('now');
+}
+</script>
+<style>
+.sheet{position:fixed;inset:0;z-index:6;overflow-y:auto;overscroll-behavior:contain;background:var(--bg);padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+.sheet>.inner{max-width:480px;margin:auto}
+.sheet .head{position:sticky;top:0;z-index:1;background:var(--bg);display:flex;gap:8px;align-items:center;padding:8px 0}
+.sheet .head h2{flex:1;margin:0}.sheet .head button{width:auto}
+.menu{display:block;width:100%;margin-top:10px;text-align:left;padding:16px;background:linear-gradient(150deg,#1d1433,#110c1e)}
+.menu::after{content:'›';float:right}
+</style>
+<script>
+{
+const sheets=[],closeAll=()=>sheets.forEach(s=>s.hidden=true);
+function make(parent,before,title,nodes,msg){
+ const sheet=node('div','','sheet'),inner=node('div','','inner'),head=node('div','','head'),x=node('button','ปิด'),open=node('button',title,'menu');
+ sheet.hidden=true;sheet.setAttribute('role','dialog');sheet.setAttribute('aria-label',title);
+ x.onclick=()=>sheet.hidden=true;head.append(node('h2',title),x);inner.append(head,...nodes);sheet.append(inner);
+ open.onclick=()=>{closeAll();if(msg){const m=$(msg);m.textContent='';head.after(m)}sheet.hidden=false;sheet.scrollTop=0};
+ parent.insertBefore(open,before);parent.append(sheet);sheets.push(sheet);return open;
+}
+const home=$('home'),section=home.querySelector('section'),kids=[...section.children];
+const cut=kids.findIndex(e=>e.contains($('type')));
+const manualNodes=kids.slice(cut),slipNodes=kids.slice(0,cut);
+const slipOpen=make(home,section,'เพิ่มจากสลิป / สเตทเมนต์',slipNodes,'status');
+make(home,section,'กรอกรายการเอง',manualNodes,'status');
+section.remove();
+const set=$('settings'),groups=[];
+for(const e of [...set.children]){if(e.tagName==='H2'){groups.push([e.textContent,[]]);e.remove()}else if(groups.length&&e.id!=='pmsg')groups[groups.length-1][1].push(e)}
+for(const [title,nodes] of groups)make(set,$('pmsg'),title,nodes,'pmsg');
+document.querySelector('nav').addEventListener('click',closeAll);
+window.openSlipSheet=()=>slipOpen.click();
+}
+</script>
+<style>
+.pickc{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.pickc button{width:auto;font-size:13px;padding:6px 10px;border-radius:20px}
+.pickc [aria-pressed=true]{background:var(--main);color:#fff}
+.hrow{display:block;width:100%;background:none;border:0;padding:6px 0;text-align:left;font-weight:400}
+.hrow span{display:flex;justify-content:space-between;gap:8px}
+.hrow i{display:block;height:8px;border-radius:4px;margin-top:4px}
+</style>
+<script>
+{
+const ALL={trend:'รับ-จ่ายรายเดือน',save:'อัตราออม',cat:'หมวดหมู่',compare:'เทียบช่วงก่อน',daily:'รายวัน',sum:'ยอดสะสม',week:'วันในสัปดาห์',top:'จ่ายสูงสุด',payee:'ผู้รับบ่อย'};
+let on=['trend','cat','daily'],span=1,types={},cur='';
+const TYPES={h:'แท่งนอน',v:'แท่งตั้ง',l:'เส้น',p:'วงกลม'};
+try{const v=JSON.parse(localStorage.getItem('money-charts'));if(v){on=v.on.filter(k=>ALL[k]);span=v.span;types=v.types||{}}}catch(e){}
+const keep=()=>{try{localStorage.setItem('money-charts',JSON.stringify({on,span,types}))}catch(e){}};
+stats=function(){
+ const month=$('month').value||thisCycle(),months=n=>Array.from({length:n},(_,i)=>addMonth(month,i-n+1));
+ const of=ms=>items.filter(x=>ms.includes(pd(x).slice(0,7))),add=(l,t='out')=>l.reduce((a,x)=>a+(x.type===t?x.amount:0),0);
+ const list=of(months(span)),spend=list.filter(x=>x.type==='out'),prev=of(Array.from({length:span},(_,i)=>addMonth(month,i-2*span+1)));
+ const out=[],pickRow=(entries,active,click)=>{const w=node('div','','pickc');entries.forEach(([k,t])=>{const b=node('button',t);b.setAttribute('aria-pressed',active(k));b.onclick=()=>{click(k);keep();stats()};w.append(b)});out.push(w)};
+ pickRow([[1,'1 เดือน'],[3,'3 เดือน'],[6,'6 เดือน'],[12,'12 เดือน']],k=>k===span,k=>span=k);
+ pickRow(Object.entries(ALL),k=>on.includes(k),k=>on=on.includes(k)?on.filter(x=>x!==k):[...on,k]);
+ const tin=add(list,'in'),tout=add(list);
+ const head=node('div','','card');head.append(node('h2','ภาพรวม '+span+' เดือน'),node('p','รับ '+money(tin)+' ฿'),node('p','จ่าย '+money(tout)+' ฿'),node('p','คงเหลือ '+money(tin-tout)+' ฿'),node('p','จ่ายเฉลี่ยต่อเดือน '+money(tout/span)+' ฿ จาก '+spend.length+' รายการ'));out.push(head);
+ const detail=(card,title,rows)=>{card.querySelector('.det')?.remove();const w=node('div','','det');w.append(node('h2',title+' ('+rows.length+' รายการ)'));
+  [...rows].sort((a,b)=>b.date.localeCompare(a.date)).forEach(x=>{const r=node('div','','item');r.append(node('strong',({in:'+',out:'−',move:'⇄ '}[x.type])+money(x.amount),x.type),node('span',x.note||x.cat),node('small',x.date+' '+x.cat));if(x.hasImg)r.append(slipButton(x));w.append(r)});card.append(w)};
+ // วาดตามรูปแบบที่เลือก แตะเพื่อดูรายการ
+ const bars=(card,data,color='#a855f7',fmt=v=>money(v))=>{
+  if(!data.length){card.append(node('p','ยังไม่มีข้อมูล'));return}
+  const allowed=['trend','save','compare','sum'].includes(cur)?['h','v','l']:['h','v','l','p'];
+  const type=allowed.includes(types[cur])?types[cur]:cur==='cat'?'p':'h';
+  const k=cur,row=node('div','','pickc');allowed.forEach(t=>{const b=node('button',TYPES[t]);b.setAttribute('aria-pressed',t===type);b.onclick=()=>{types[k]=t;keep();stats()};row.append(b)});card.append(row);
+  const max=Math.max(1,...data.map(d=>Math.abs(d[1]))),col=['#f472b6','#60a5fa','#4ade80','#fbbf24','#c084fc','#94a3b8','#fb923c','#2dd4bf'];
+  const tip=node('p'),pick=d=>{tip.textContent=d[0]+': '+fmt(d[1]);if(d[2])detail(card,d[0],d[2])};
+  const list=colors=>data.forEach((d,n)=>{const b=node('button','','hrow'),t=node('span'),i=node('i');t.append(node('span',d[0]),node('span',fmt(d[1])+(d[3]||'')));
+   i.style.width=Math.abs(d[1])/max*100+'%';i.style.background=colors?colors[n%colors.length]:d[1]<0?'var(--out)':d[4]||color;b.append(t,i);b.onclick=()=>pick(d);card.append(b)});
+  if(type==='h'){list();card.append(tip);return}
+  if(type==='p'){const total=data.reduce((a,d)=>a+Math.max(0,d[1]),0),donut=node('div','','donut');let at=0;
+   if(total){donut.style.background='conic-gradient('+data.map((d,n)=>{const f=at;at+=Math.max(0,d[1])/total*100;return `${col[n%col.length]} ${f}% ${at}%`}).join(',')+')';donut.append(node('span',fmt(total)));card.append(donut)}
+   list(col);card.append(tip);return}
+  const series=[...new Set(data.map(d=>d[4]||color))].map(c=>[c,data.filter(d=>(d[4]||color)===c)]);
+  const n=series[0][1].length,neg=data.some(d=>d[1]<0),base=neg?70:130,h=v=>v/max*(neg?60:120),step=300/n;
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  const add=(tag,a,d)=>{const e=document.createElementNS(ns,tag);for(const x in a)e.setAttribute(x,a[x]);if(d)e.onclick=()=>pick(d);svg.append(e);return e};
+  svg.setAttribute('viewBox','0 0 300 150');svg.setAttribute('width','100%');
+  add('line',{x1:0,x2:300,y1:base,y2:base,stroke:'#3a2860'});
+  series.forEach(([c,l],s)=>{const x=i=>i*step+step/2,y=d=>base-h(d[1]);
+   if(type==='l')add('polyline',{points:l.map((d,i)=>x(i)+','+y(d)).join(' '),fill:'none',stroke:c,'stroke-width':2.5});
+   l.forEach((d,i)=>{if(type==='l')add('circle',{cx:x(i),cy:y(d),r:5,fill:c},d);
+    else{const w=step*.8/series.length;add('rect',{x:i*step+step*.1+s*w,y:Math.min(base,y(d)),width:w,height:Math.abs(h(d[1])),fill:d[1]<0?'#fb7185':c},d)}})});
+  series[0][1].forEach((d,i)=>{if(n<=7||i%Math.ceil(n/6)===0){const t=add('text',{x:i*step+step/2,y:146,'text-anchor':'middle','font-size':9,fill:'#b0a5c9'});t.textContent=(d[5]||d[0]).replace(/^\d{4}-\d\d-/,'').slice(0,8)}});
+  tip.textContent='แตะกราฟเพื่อดูตัวเลข';card.append(svg,tip);
+ };
+ const group=(l,key)=>Object.entries(l.reduce((o,x)=>((o[key(x)]??=[]).push(x),o),{})).map(([k,r])=>[k,add(r),r]).sort((a,b)=>b[1]-a[1]);
+ const name=m=>new Date(m+'-01T12:00').toLocaleDateString('th-TH',{month:'short',year:'2-digit'});
+ const trend=months(Math.max(6,span));
+ const draw={
+  trend:c=>bars(c,trend.flatMap(m=>{const l=of([m]);return [['in','รับ','#4ade80'],['out','จ่าย','#fb7185']].map(([t,label,clr])=>[name(m)+' '+label,add(l,t),l.filter(x=>x.type===t),'',clr,name(m)])})),
+  save:c=>bars(c,trend.map(m=>{const l=of([m]),i=add(l,'in');return [name(m),i?(i-add(l))/i*100:0,null,i?'':' (ไม่มีรายรับ)']}),'#4ade80',v=>v.toFixed(1)+'%'),
+  cat:c=>bars(c,group(spend,x=>x.cat).map(([k,v,r])=>[k,v,r,tout?' ('+Math.round(v/tout*100)+'%)':''])),
+  compare:c=>{const keys=[...new Set([...spend,...prev.filter(x=>x.type==='out')].map(x=>x.cat))];
+   c.append(node('small','ส่วนต่างจากช่วงก่อนหน้า แดง = ลดลง ม่วง = เพิ่มขึ้น'+(month===thisCycle()?' (ช่วงนี้ยังไม่จบ)':'')));
+   bars(c,keys.map(k=>{const r=spend.filter(x=>x.cat===k);return [k,add(r)-add(prev.filter(x=>x.cat===k)),r]}))},
+  daily:c=>bars(c,group(spend,x=>x.date).sort((a,b)=>a[0].localeCompare(b[0]))),
+  sum:c=>{let acc=0;bars(c,group(spend,x=>x.date).sort((a,b)=>a[0].localeCompare(b[0])).map(([k,v,r])=>[k,acc+=v,r]))},
+  week:c=>bars(c,['อาทิตย์','จันทร์','อังคาร','พุธ','พฤหัส','ศุกร์','เสาร์'].map((d,i)=>{const r=spend.filter(x=>new Date(x.date+'T12:00').getDay()===i);return [d,add(r),r]})),
+  top:c=>bars(c,[...spend].sort((a,b)=>b.amount-a.amount).slice(0,10).map(x=>[x.date+' '+(x.note||x.cat),x.amount,[x]])),
+  payee:c=>bars(c,group(spend.filter(x=>x.note),x=>x.note).sort((a,b)=>b[2].length-a[2].length).slice(0,10).map(([k,v,r])=>[k,v,r,' ('+r.length+' ครั้ง)']))
+ };
+ on.forEach(k=>{cur=k;const c=node('div','','card');c.append(node('h2',ALL[k]));draw[k](c);out.push(c)});
+ if(!on.length)out.push(node('p','เลือกกราฟที่ต้องการดูด้านบน'));
+ $('stat').replaceChildren(...out);
+};
+stats();
+window.testStats=()=>{on=Object.keys(ALL);span=3;stats()};
+}
+</script>
+<script>
+{
+const NAMES=['Bar Chart','Line Chart','Donut Chart','Waterfall Chart','Sankey Diagram','Stacked Bar','Heatmap','Horizontal Bar','Area Chart','Gauge','Treemap','Scatter Plot','Forecast'];
+const COL=['#f472b6','#60a5fa','#4ade80','#fbbf24','#c084fc','#94a3b8','#fb923c','#2dd4bf'];
+let chosen=[];try{chosen=JSON.parse(localStorage.getItem('money-g13'))||[]}catch(e){}
+const base=stats;
+stats=function(){
+ base();
+ const month=$('month').value||thisCycle(),of=m=>items.filter(x=>pd(x).startsWith(m));
+ let span=1;try{span=JSON.parse(localStorage.getItem('money-charts')).span||1}catch(e){}
+ const months=Array.from({length:Math.max(6,span)},(_,i)=>addMonth(month,i+1-Math.max(6,span)));
+ const list=Array.from({length:span},(_,i)=>of(addMonth(month,i+1-span))).flat();
+ const add=(l,t='out')=>l.reduce((a,x)=>a+(x.type===t?x.amount:0),0),spend=list.filter(x=>x.type==='out');
+ const group=(l,t)=>Object.entries(l.reduce((o,x)=>(x.type===t&&(o[x.cat]=(o[x.cat]||0)+x.amount),o),{})).sort((a,b)=>b[1]-a[1]);
+ const cats=group(list,'out'),tin=add(list,'in'),tout=add(list),days=cycle(month),daily=days.map(d=>add(items.filter(x=>x.date===d)));
+ const color=k=>COL[Math.max(0,cats.findIndex(c=>c[0]===k))%COL.length];
+ const name=m=>new Date(m+'-01T12:00').toLocaleDateString('th-TH',{month:'short'});
+ const wrap=node('div','','card');wrap.append(node('h2','เลือกกราฟวิเคราะห์ (13 แบบ)'));
+ const pick=node('div','','pickc');NAMES.forEach((n,i)=>{const b=node('button',(i+1)+'. '+n);b.setAttribute('aria-pressed',chosen.includes(i));b.onclick=()=>{chosen=chosen.includes(i)?chosen.filter(x=>x!==i):[...chosen,i];try{localStorage.setItem('money-g13',JSON.stringify(chosen))}catch(e){}stats()};pick.append(b)});wrap.append(pick);
+ const esc=t=>String(t).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+ const R=(x,y,w,h,f,tip,o=1)=>`<rect x="${x}" y="${y}" width="${Math.max(0,w)}" height="${Math.max(0,h)}" fill="${f}" opacity="${o}" data-t="${esc(tip||'')}"/>`;
+ const T=(x,y,t,a='middle')=>`<text x="${x}" y="${y}" text-anchor="${a}" font-size="9" fill="#f5f3ff" pointer-events="none">${esc(t)}</text>`;
+ const card=(title,note,body,h=180)=>{const c=node('div','','card'),g=node('div'),tip=node('p',note);c.append(node('h2',title));
+  if(body){g.innerHTML=`<svg viewBox="0 0 300 ${h}" width="100%" role="img" aria-label="${esc(title)}">${body}</svg>`;g.onclick=e=>{const t=e.target.getAttribute('data-t');if(t)tip.textContent=t}}else g.append(node('p','ยังไม่มีข้อมูลพอ'));
+  c.append(g,tip);return c};
+ const tl=(label,v)=>label+': '+money(v)+' ฿';
+ const path=(vals,max,c,fill)=>{const x=i=>10+i*280/Math.max(1,vals.length-1),y=v=>160-v/max*145,p=vals.map((v,i)=>x(i)+','+y(v)).join(' ');
+  return (fill?`<polygon points="10,160 ${p} ${x(vals.length-1)},160" fill="${c}" opacity=".35"/>`:'')+`<polyline points="${p}" fill="none" stroke="${c}" stroke-width="2.5"/>`+vals.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="${c}" data-t="${esc(tl(name(months[i])||'',v))}"/>`).join('')};
+ const mOut=months.map(m=>add(of(m))),mIn=months.map(m=>add(of(m),'in')),mMax=Math.max(1,...mOut,...mIn),step=280/months.length;
+ const labels=months.map((m,i)=>T(10+step*i+step/2,175,name(m))).join(''),ends=T(10,175,name(months[0]),'start')+T(290,175,name(months.at(-1)),'end');
+ const draw=[
+  ()=>card('Bar Chart: รับ (เขียว) จ่าย (แดง)','แตะแท่งเพื่อดูยอด',months.map((m,i)=>{const x=10+step*i,w=step*.4;return R(x,160-mIn[i]/mMax*145,w,mIn[i]/mMax*145,'#4ade80',tl(name(m)+' รับ',mIn[i]))+R(x+w,160-mOut[i]/mMax*145,w,mOut[i]/mMax*145,'#fb7185',tl(name(m)+' จ่าย',mOut[i]))}).join('')+labels),
+  ()=>card('Line Chart: แนวโน้มรายจ่าย','แตะจุดเพื่อดูยอด',path(mOut,mMax,'#c084fc')+ends),
+  ()=>{let at=0;return card('Donut Chart: สัดส่วนรายจ่าย','แตะส่วนของวงเพื่อดูหมวด',tout&&cats.map(([k,v])=>{const f=v/tout*100,s=`<circle cx="150" cy="90" r="60" fill="none" stroke="${color(k)}" stroke-width="34" pathLength="100" stroke-dasharray="${f} ${100-f}" stroke-dashoffset="${-at}" data-t="${esc(tl(k,v))}"/>`;at+=f;return s}).join('')+T(150,93,money(tout)))},
+  ()=>{const steps=[['รายรับ',tin],...cats.map(([k,v])=>[k,-v])];let run=0;const rows=steps.map(([k,v])=>{const from=run;run+=v;return [k,v,from,run]});rows.push(['คงเหลือ',run,0,run]);
+   const hi=Math.max(1,...rows.flatMap(r=>[r[2],r[3]])),lo=Math.min(0,...rows.flatMap(r=>[r[2],r[3]])),y=v=>10+(hi-v)/(hi-lo)*145,w=280/rows.length;
+   return card('Waterfall Chart: จากรายรับถึงคงเหลือ','แตะแท่งเพื่อดูยอด',(tin||tout)&&rows.map(([k,v,a,b],i)=>R(10+i*w+2,y(Math.max(a,b)),w-4,Math.abs(y(a)-y(b)),i===rows.length-1?'#c084fc':v>=0?'#4ade80':'#fb7185',tl(k,v))+T(10+i*w+w/2,172,k.slice(0,6))).join(''))},
+  ()=>{const src=group(list,'in');if(tout>tin)src.push(['ใช้เงินเดิม',tout-tin]);const dst=[...cats];if(tin>tout)dst.push(['คงเหลือ',tin-tout]);
+   const total=Math.max(tin,tout),sc=(200-Math.max(src.length,dst.length)*4)/Math.max(1,total);
+   const side=(nodes,left)=>{let y=5,m=5;return nodes.map(([k,v],i)=>{const h=v*sc,x=left?70:230,mx=150,f=COL[(i+(left?2:0))%COL.length],a=left?y:m,b=left?m:y,x1=left?78:154,x2=left?146:222;
+    const s=R(left?x:x-8,y,8,h,f,tl(k,v))+`<path d="M${x1} ${a}C${(x1+x2)/2} ${a} ${(x1+x2)/2} ${b} ${x2} ${b}v${h}C${(x1+x2)/2} ${b+h} ${(x1+x2)/2} ${a+h} ${x1} ${a+h}Z" fill="${f}" opacity=".45" data-t="${esc(tl(k,v))}"/>`+T(left?66:234,y+h/2+3,k.slice(0,10),left?'end':'start');y+=h+4;m+=h;return s}).join('')};
+   return card('Sankey Diagram: เงินมาจากไหนไปไหน','แตะเส้นเพื่อดูยอด',total&&side(src,true)+side(dst,false)+R(146,5,8,total*sc,'#c084fc',tl('รวม',total)),215)},
+  ()=>card('Stacked Bar: รายจ่ายแยกหมวดรายเดือน','แตะชั้นสีเพื่อดูหมวด',mOut.some(v=>v)&&months.map((m,i)=>{let y=160;return group(of(m),'out').map(([k,v])=>{const h=v/mMax*145;y-=h;return R(10+step*i+3,y,step-6,h,color(k),tl(name(m)+' '+k,v))}).join('')}).join('')+labels),
+  ()=>{const max=Math.max(1,...daily),off=new Date(days[0]+'T12:00').getDay();
+   return card('Heatmap: ความหนักของรายจ่ายรายวัน','สีเข้ม = จ่ายมาก แตะเพื่อดูยอด',['อา','จ','อ','พ','พฤ','ศ','ส'].map((d,i)=>T(30+i*40,10,d)).join('')+days.map((d,i)=>{const n=i+off,x=12+(n%7)*40,y=16+Math.floor(n/7)*28;return R(x,y,36,24,'#a855f7',tl(d,daily[i]),.12+.88*daily[i]/max)+T(x+18,y+15,+d.slice(8))}).join(''),190)},
+  ()=>card('Horizontal Bar: หมวดที่จ่ายมากสุด','แตะแท่งเพื่อดูยอด',cats.length&&cats.map(([k,v],i)=>T(62,i*24+17,k.slice(0,10),'end')+R(68,i*24+6,v/cats[0][1]*160,16,color(k),tl(k,v))+T(72+v/cats[0][1]*160,i*24+17,Math.round(v/tout*100)+'%','start')).join(''),Math.max(40,cats.length*24+8)),
+  ()=>card('Area Chart: รับและจ่ายรายเดือน','เขียว = รับ แดง = จ่าย',path(mIn,mMax,'#4ade80',true)+path(mOut,mMax,'#fb7185',true)+ends),
+  ()=>{const t=of(month),used=add(t),limit=plan.mode==='manual'?(plan.monthly||(plan.daily||0)*days.length):Math.max(0,add(t,'in')-plan.goal),f=Math.min(100,used/limit*100);
+   const arc=(n,c)=>`<path d="M40 150A110 110 0 0 1 260 150" fill="none" stroke="${c}" stroke-width="26" pathLength="100" stroke-dasharray="${n} 100"/>`;
+   return card('Gauge: ใช้งบเดือนนี้',limit?money(used)+' จาก '+money(limit)+' ฿':'ตั้งวงเงินหรือบันทึกรายรับก่อน',limit&&arc(100,'#3a2860')+arc(f,used>limit?'#fb7185':'#4ade80')+T(150,140,Math.round(used/limit*100)+'%'),170)},
+  ()=>{const cut=(l,x,y,w,h)=>{if(l.length<2)return l.map(([k,v])=>R(x+1,y+1,w-2,h-2,color(k),tl(k,v))+(w>36&&h>14?T(x+w/2,y+h/2+3,k):'')).join('');
+    const sum=l.reduce((a,c)=>a+c[1],0);let i=0,s=0;while(i<l.length-1&&s+l[i][1]/2<sum/2)s+=l[i++][1];i=Math.max(1,i);const r=l.slice(0,i).reduce((a,c)=>a+c[1],0)/sum;
+    return w>h?cut(l.slice(0,i),x,y,w*r,h)+cut(l.slice(i),x+w*r,y,w*(1-r),h):cut(l.slice(0,i),x,y,w,h*r)+cut(l.slice(i),x,y+h*r,w,h*(1-r))};
+   return card('Treemap: พื้นที่ตามยอดจ่าย','แตะกล่องเพื่อดูยอด',cats.length&&cut(cats,0,0,300,180))},
+  ()=>{const rows=of(month).filter(x=>x.type==='out'),max=Math.max(1,...rows.map(x=>x.amount));
+   return card('Scatter Plot: ขนาดรายการตามวัน','แตะจุดเพื่อดูรายการ (ซ้าย = ต้นรอบ)',rows.length&&rows.map(x=>`<circle cx="${10+days.indexOf(x.date)*280/Math.max(1,days.length-1)}" cy="${165-x.amount/max*150}" r="5" fill="${color(x.cat)}" data-t="${esc(tl(x.date+' '+(x.note||x.cat),x.amount))}"/>`).join(''))},
+  ()=>{const today=iso(new Date()),n=days.filter(d=>d<=today).length;let a=0;const acc=daily.slice(0,n).map(v=>a+=v);
+   if(month!==thisCycle()||!a||n<1)return card('Forecast: คาดการณ์สิ้นเดือน','คาดการณ์ได้เฉพาะรอบปัจจุบันที่มีรายจ่ายแล้ว','');
+   const rows=of(month).filter(x=>x.type==='out'),bills=add(rows.filter(x=>x.billId)),unpaid=plan.bills.filter(b=>!items.some(x=>x.billId===b.id&&x.paidFor===month)).reduce((s,b)=>s+b.amount,0);
+   const end=a+(a-bills)/n*(days.length-n)+unpaid,max=Math.max(1,end),x=i=>10+i*280/Math.max(1,days.length-1),y=v=>160-v/max*145;
+   return card('Forecast: คาดการณ์สิ้นเดือน','คาดว่าจ่ายรวมประมาณ '+money(end)+' ฿ (ค่าเฉลี่ยรายวันบวกบิลค้าง)',`<polyline points="${acc.map((v,i)=>x(i)+','+y(v)).join(' ')}" fill="none" stroke="#c084fc" stroke-width="3"/><line x1="${x(n-1)}" y1="${y(a)}" x2="290" y2="${y(end)}" stroke="#fbbf24" stroke-width="3" stroke-dasharray="6 4"/>`+T(10,175,'ต้นรอบ','start')+T(290,175,'สิ้นรอบ','end'))}
+ ];
+ $('stat').prepend(wrap,...chosen.map(i=>draw[i]()));
+};
+stats();
+window.all13=()=>{chosen=NAMES.map((_,i)=>i);stats()};
+}
+</script>
 </body>
 </html>

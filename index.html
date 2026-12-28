@@ -69,6 +69,7 @@ li button{padding:8px}
 .viewer{position:fixed;inset:0;z-index:9;background:var(--bg);overflow:auto;padding:calc(env(safe-area-inset-top) + 12px) 12px 24px}
 .viewer img{width:100%;margin-top:12px}
 li{flex-wrap:wrap}li span{min-width:45%}
+#preview[hidden]{display:none}
 #load{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
 #load progress{width:100%;height:12px;accent-color:var(--main)}
 .tot{display:grid;grid-template-columns:1fr auto;gap:4px 12px;font-variant-numeric:tabular-nums}
@@ -171,7 +172,12 @@ async function showSlip(key){
  if(!blob){alert('ไม่พบรูปสลิปในเครื่องนี้');return}
  const box=document.createElement('div'),img=document.createElement('img'),close=document.createElement('button');
  box.className='viewer';img.src=URL.createObjectURL(blob);img.alt='รูปสลิป';close.textContent='ปิด';
- close.onclick=()=>{URL.revokeObjectURL(img.src);box.remove()};box.append(close,img);document.body.append(box);
+ close.onclick=()=>{URL.revokeObjectURL(img.src);box.remove()};const test=document.createElement('button'),info=document.createElement('pre');
+ test.textContent='ตรวจว่าแอปอ่านใบนี้ได้อะไร';info.style.cssText='white-space:pre-wrap;font-size:13px';
+ test.onclick=async()=>{test.disabled=true;info.textContent='กำลังอ่าน…';
+  try{const text=(await ocr(blob,0,1)).text,g=guessType(text,plan.myName,plan.myAcct);info.textContent='ผล: '+({in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง'}[g]||'แยกไม่ได้')+'\n\n'+text}
+  catch(e){info.textContent='อ่านไม่สำเร็จ'}test.disabled=false};
+ box.append(close,test,info,img);document.body.append(box);
 }
 const slipButton=x=>{const b=document.createElement('button');b.textContent='ดูสลิป';b.onclick=()=>showSlip(x.slip);return b};
 const writes=[];let working=false;
@@ -455,26 +461,25 @@ function nameSpots(t,names){
  }
  return spots.sort((a,b)=>a-b);
 }
-// เลขบัญชีที่ปิดบางส่วน บรรทัดแรกคือผู้โอน บรรทัดถัดไปคือผู้รับ
-function byAccount(text,acct){
- const mine=(acct||'').split(',').map(a=>a.replace(/\D/g,'')).filter(a=>a.length>=3);
- const hits=text.split('\n').filter(l=>/[x×*]{2,}/i.test(l)&&/\d{3}/.test(l.replace(/[\s-]/g,''))).map(l=>mine.some(a=>l.replace(/\D/g,'').includes(a)));
- const from=!!hits[0],to=hits.slice(1).some(Boolean);
- return from&&to?'move':from?'out':to?'in':null;
-}
-// รวมผลจากเลขกับชื่อ ถ้าชี้คนละฝั่ง แปลว่าเป็นของเราทั้งสองฝั่ง
+// หาว่าส่วนผู้รับเริ่มบรรทัดไหน แล้วดูว่าชื่อ/เลขของเราอยู่ฝั่งไหน
 function guessType(text,name,acct){
- const n=byAccount(text,acct),m=byName(text,name);
- return n&&m&&n!==m?'move':n||m;
-}
-function byName(text,name){
- const t=norm(text),spots=nameSpots(t,name||'');
- const mask=t.search(/[x×*]{2,}/),to=t.search(/ไปยง|ไปที|ผรบ|\nto/);
- const split=mask>=0?mask:to;
- if(split>=0&&spots.some(i=>i<split)&&spots.some(i=>i>split))return 'move';
+ const raw=text.split('\n').filter(l=>l.trim()),L=raw.map(norm);
+ const nums=(acct||'').split(',').map(a=>a.replace(/\D/g,'')).filter(a=>a.length>=3);
+ const masked=raw.map((l,i)=>/[x×*]{2,}/i.test(l)&&/\d{3}/.test(l.replace(/[\s-]/g,''))?i:-1).filter(i=>i>=0);
+ const mine=L.map((l,i)=>nameSpots(l,name||'').length>0||(masked.includes(i)&&nums.some(a=>raw[i].replace(/\D/g,'').includes(a))));
+ const from=L.findIndex(l=>/จาก|^from/.test(l)),to=L.findIndex(l=>/ไปยง|ไปที|^to/.test(l));
+ let split=-1;
+ if(to>=0&&(from<0||L.slice(from,to).join('').length>6))split=to;
+ else if(masked.length>1)split=masked[0]+1;
+ else if(masked.length){
+  // อ่านเลขบัญชีได้บรรทัดเดียว: ถ้ามีคำนำหน้าชื่อสองคนอยู่ก่อนหน้า เลขนั้นเป็นของผู้รับ
+  const people=raw.map((l,i)=>i<masked[0]&&/นาย|นาง|น\.\s?ส\./.test(l)?i:-1).filter(i=>i>=0);
+  split=people.length>1?people[1]:masked[0]+1;
+ }
+ const out=split>=0&&mine.slice(0,split).some(Boolean),inn=split>=0&&mine.slice(split).some(Boolean);
+ if(out&&inn)return 'move';
  if(/เงินเข้า|ได้รับเงิน|รับเงินสำเร็จ/.test(text.replace(/\s/g,'')))return 'in';
- if(!spots.length||split<0)return null;
- return spots[0]<split?'out':'in';
+ return out?'out':inn?'in':null;
 }
 $('myName').value=plan.myName||'';
 async function recheck(){
@@ -493,7 +498,7 @@ async function recheck(){
   }
   let changed=0;
   const next=items.map(x=>{const t=types.get(x.id);if(!t||t===x.type)return x;changed++;return {...x,type:t,cat:t==='in'?'อื่นๆ':x.cat}});
-  if(store(next)){render();$('rmsg').textContent='ตรวจ '+list.length+' ใบ เปลี่ยนประเภท '+changed+' รายการ แยกไม่ได้ '+unknown+' ใบ';if(sample){$('rawSample').hidden=false;$('rawSample').lastElementChild.textContent=sample}}
+  if(store(next)){render();const n=v=>[...types.values()].filter(x=>x===v).length;$('rmsg').textContent='พบ รับ '+n('in')+' จ่าย '+n('out')+' โอน '+n('move')+' · ตรวจ '+list.length+' ใบ เปลี่ยนประเภท '+changed+' รายการ แยกไม่ได้ '+unknown+' ใบ';if(sample){$('rawSample').hidden=false;$('rawSample').lastElementChild.textContent=sample}}
  }finally{endLoad();$('preview').before($('load'))}
 }
 $('recheck').onclick=recheck;

@@ -148,6 +148,9 @@ li{flex-wrap:wrap}li span{min-width:45%}
 <div class="row"><select id="aBank" aria-label="ธนาคารหรือกระเป๋าเงิน"><option>K PLUS</option><option>MAKE by KBank</option><option>SCB EASY</option><option>Bangkok Bank</option><option>ttb touch</option><option>krungsri</option><option>Krungthai</option><option>ShopeePay</option><option>7-Eleven</option><option>เงินสด</option><option>ธนาคารอื่น</option></select><input id="aDigits" inputmode="numeric" placeholder="เลขท้าย (ถ้ามี)" aria-label="เลขท้ายบัญชีใหม่"></div>
 <div class="row"><input id="aPP" inputmode="numeric" placeholder="เลขท้ายเบอร์พร้อมเพย์ (ถ้าผูกไว้)" aria-label="เลขท้ายเบอร์พร้อมเพย์"></div>
 <div class="row"><input id="aOpen" type="number" inputmode="decimal" placeholder="ยอดตั้งต้น" aria-label="ยอดตั้งต้น"><button id="aAdd">เพิ่มบัญชี</button></div>
+<h2>เงินเดือน</h2><input id="coNum" inputmode="numeric" placeholder="เลขท้ายบัญชีบริษัท 4 ตัว" aria-label="เลขท้ายบัญชีบริษัท">
+<div class="row"><input id="coName" placeholder="ชื่อบริษัทตามสลิป/สเตทเมนต์ (ไม่บังคับ)" aria-label="ชื่อบริษัท"></div><label>เงินเดือนที่เข้าตั้งแต่วันที่นี้ นับเป็นเดือนถัดไป<input id="salDay" type="number" inputmode="numeric" min="1" max="31"></label>
+<label>เงินเข้าช่วงนั้นตั้งแต่กี่บาท ให้ถือเป็นเงินเดือน (ไม่บังคับ)<input id="salMin" type="number" inputmode="decimal" min="0" placeholder="ดูจากหมวด เงินเดือน เท่านั้น"></label>
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
 <div class="row"><input id="bName" placeholder="ชื่อบิล" aria-label="ชื่อบิล"></div>
@@ -249,6 +252,17 @@ function renderAccounts(){
   const ed=node('button','แก้ไขบัญชี');ed.onclick=()=>editAccount(a);
   w.append(node('strong',money(balance(a))),node('span',acctName(a.id)+(a.pp?' · พร้อมเพย์ ••'+a.pp.slice(-2):'')),node('small','ยอดตั้งต้น'),open,ed,del);return w}));
 }
+// เงินเดือนที่เข้าช่วงสิ้นเดือน นับเป็นของเดือนถัดไป (คืนค่าเป็นวันที่ที่ใช้รวมยอด)
+function pd(x){
+ const salary=x.type==='in'&&(x.cat==='เงินเดือน'||(plan.salMin>0&&x.amount>=plan.salMin));
+ if(!salary||+x.date.slice(8)<(plan.salDay||25))return x.date;
+ const [y,m]=x.date.split('-').map(Number);return (m===12?y+1:y)+'-'+String(m%12+1).padStart(2,'0')+'-01';
+}
+// เงินเข้าจากบริษัท: เทียบเลขท้ายบัญชี หรือชื่อบริษัท
+function fromCo(text){
+ const num=plan.coNum,name=norm(plan.coName||'');
+ return !!(num&&[...text.matchAll(/[x×*]+[-\s]?(\d[\d-]{2,5})/gi)].some(m=>m[1].replace(/-/g,'').includes(num)))||(name.length>=3&&norm(text).includes(name));
+}
 function store(next){
  const fresh=next.filter(x=>pending.has(x.slip)&&!items.includes(x));
  fresh.forEach(x=>x.hasImg=true);
@@ -258,7 +272,7 @@ function store(next){
  catch(e){$('status').textContent='บันทึกไม่ได้ ตรวจพื้นที่เครื่องหรือปิดโหมดส่วนตัว';return false}
 }
 function render(){
- const rows=items.filter(x=>x.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
+ const rows=items.filter(x=>pd(x).startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
  const sum=t=>rows.filter(x=>x.type===t).reduce((s,x)=>s+x.amount,0);
  $('bal').textContent=money(sum('in')-sum('out'))+' ฿';
  $('tin').textContent='รับ '+money(sum('in'));$('tout').textContent='จ่าย '+money(sum('out'));
@@ -267,7 +281,7 @@ function render(){
  const q=$('q').value.trim().toLowerCase(),ft=$('fType').value,fa=$('fAcct').value;
  $('list').replaceChildren(...rows.filter(x=>(!ft||x.type===ft)&&(!fa||x.acct==fa||x.toAcct==fa)&&(!q||[x.note,x.cat,x.amount,x.date].join(' ').toLowerCase().includes(q))).map(x=>{
   const li=document.createElement('li'),s=document.createElement('span'),m=document.createElement('small'),a=document.createElement('strong'),b=document.createElement('button');
-  s.textContent=(x.type==='move'?'โอนบัญชีตัวเอง ':'')+(x.note||x.cat);m.textContent=x.date+' '+x.cat+' '+acctName(x.acct)+(x.type==='move'&&acctName(x.toAcct)?' → '+acctName(x.toAcct):'');s.append(m);
+  s.textContent=(x.type==='move'?'โอนบัญชีตัวเอง ':'')+(x.note||x.cat);m.textContent=x.date+(pd(x)!==x.date?' (นับเป็นเดือน '+new Date(pd(x)+'T12:00').toLocaleDateString('th-TH',{month:'short',year:'2-digit'})+')':'')+' '+x.cat+' '+acctName(x.acct)+(x.type==='move'&&acctName(x.toAcct)?' → '+acctName(x.toAcct):'');s.append(m);
   a.className=x.type;a.textContent=({in:'+',out:'−',move:'⇄ '}[x.type])+money(x.amount);
   b.textContent='ลบ';let armed=false;
   b.onclick=()=>{if(!armed){armed=true;b.textContent='ยืนยันลบ';return}if(store(items.filter(y=>y.id!==x.id))){if(x.hasImg&&!items.some(y=>y.slip===x.slip))idb('readwrite',o=>o.delete(x.slip)).catch(()=>{});render()}};
@@ -289,7 +303,7 @@ function stats(rows,tin,tout){
  const month=$('month').value||iso(new Date()).slice(0,7),[y,m]=month.split('-').map(Number);
  const total=(list,type)=>list.filter(x=>x.type===type).reduce((a,x)=>a+x.amount,0);
  const cats=Object.entries(rows.filter(x=>x.type==='out').reduce((o,x)=>(o[x.cat]=(o[x.cat]||0)+x.amount,o),{})).sort((a,b)=>b[1]-a[1]);
- const data=[5,4,3,2,1,0].map(i=>{const k=iso(new Date(y,m-1-i,1)).slice(0,7),r=items.filter(x=>x.date.startsWith(k));return [k,total(r,'in'),total(r,'out')]});
+ const data=[5,4,3,2,1,0].map(i=>{const k=iso(new Date(y,m-1-i,1)).slice(0,7),r=items.filter(x=>pd(x).startsWith(k));return [k,total(r,'in'),total(r,'out')]});
 
  head('รายจ่ายตามหมวด');
  if(cats.length){
@@ -307,7 +321,7 @@ function stats(rows,tin,tout){
  const max=Math.max(1,...data.flatMap(d=>[d[1],d[2]])),chart=el('div','','cols');
  data.forEach(([k,i,o])=>{const g=el('button'),pair=el('div','','pair');
   [[i,'in'],[o,'out']].forEach(([v,c])=>{const bar=el('i','',c);bar.style.height=v/max*100+'%';bar.title=money(v);pair.append(bar)});
-  g.append(pair,el('small',new Date(k+'-01T12:00').toLocaleDateString('th-TH',{month:'short'})));g.onclick=()=>show('รายการเดือน '+new Date(k+'-01T12:00').toLocaleDateString('th-TH',{month:'long',year:'numeric'}),items.filter(x=>x.date.startsWith(k)));chart.append(g)});
+  g.append(pair,el('small',new Date(k+'-01T12:00').toLocaleDateString('th-TH',{month:'short'})));g.onclick=()=>show('รายการเดือน '+new Date(k+'-01T12:00').toLocaleDateString('th-TH',{month:'long',year:'numeric'}),items.filter(x=>pd(x).startsWith(k)));chart.append(g)});
  out.push(chart,el('small','แท่งสูงสุด = '+money(max===1&&!data.some(d=>d[1]||d[2])?0:max)+' บาท'));
 
  out.push(el('p','แตะกราฟหรือชื่อหมวดเพื่อดูรายการ'),detail);
@@ -344,10 +358,10 @@ function renderNow(){
  $('pDay').hidden=period!=='day';$('pMonth').hidden=period!=='month';$('pYear').hidden=period!=='year';
  if(!$('pDay').value)$('pDay').value=today;if(!$('pMonth').value)$('pMonth').value=today.slice(0,7);
  const chosen=$('pYear').value||today.slice(0,4);
- $('pYear').replaceChildren(...[...new Set([today.slice(0,4),chosen,...items.map(x=>x.date.slice(0,4))])].sort().reverse().map(v=>{const o=node('option','ปี '+(+v+543));o.value=v;return o}));$('pYear').value=chosen;
+ $('pYear').replaceChildren(...[...new Set([today.slice(0,4),chosen,...items.map(x=>pd(x).slice(0,4))])].sort().reverse().map(v=>{const o=node('option','ปี '+(+v+543));o.value=v;return o}));$('pYear').value=chosen;
  const key=period==='day'?$('pDay').value:period==='month'?$('pMonth').value:chosen;
  const sum=(l,t)=>l.reduce((a,x)=>a+(x.type===t?x.amount:0),0);
- const list=items.filter(x=>x.date.startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
+ const list=items.filter(x=>(period==='day'?x.date:pd(x)).startsWith(key)).sort((a,b)=>b.date.localeCompare(a.date)||b.id-a.id);
  const tin=sum(list,'in'),tout=sum(list,'out'),out=[];
  const card=title=>{const w=node('div','','card');w.append(node('h2',title));out.push(w);return w};
  const line=(w,a,b,c)=>{const r=node('div','','line');r.append(node('span',a),node('span',b,c));w.append(r);return r};
@@ -357,7 +371,7 @@ function renderNow(){
  t.append(g,node('small','หน่วยบาท จาก '+list.filter(x=>x.type!=='move').length+' รายการ ไม่นับการโอนบัญชีตัวเอง'));
  if(period!=='year'){
   const month=key.slice(0,7),[y,m]=month.split('-').map(Number),last=new Date(y,m,0).getDate();
-  const rows=items.filter(x=>x.type==='out'&&x.date.startsWith(month)),income=sum(items.filter(x=>x.date.startsWith(month)),'in');
+  const rows=items.filter(x=>x.type==='out'&&x.date.startsWith(month)),income=sum(items.filter(x=>pd(x).startsWith(month)),'in');
   let limit=manual?(plan.monthly||(plan.daily||0)*last):Math.max(0,income-plan.goal),used=tout,ready=manual?!!(plan.daily||plan.monthly):income>0;
   if(period==='day'){
    const d=+key.slice(8),fixed=rows.filter(x=>x.billId).reduce((a,x)=>a+x.amount,0)+plan.bills.filter(b=>!items.some(x=>x.billId===b.id&&x.paidFor===month)).reduce((a,b)=>a+b.amount,0);
@@ -379,9 +393,9 @@ function renderNow(){
   if(!list.length)w.append(node('p','ยังไม่มีรายการในวันนี้'));
   list.forEach(x=>{const r=line(w,x.note||x.cat,({in:'+',out:'−',move:'⇄ '}[x.type])+money(x.amount),x.type);if(x.hasImg)r.append(slipButton(x))});
  }else{
-  const size=period==='month'?10:7,keys=[...new Set(list.filter(x=>x.type!=='move').map(x=>x.date.slice(0,size)))];
+  const size=period==='month'?10:7,at=x=>period==='month'?x.date:pd(x),keys=[...new Set(list.filter(x=>x.type!=='move').map(x=>at(x).slice(0,size)))].sort().reverse();
   if(keys.length){const w=card(period==='month'?'แยกตามวัน':'แยกตามเดือน');
-   keys.forEach(k=>{const l=list.filter(x=>x.date.startsWith(k)),i=sum(l,'in'),o=sum(l,'out'),r=node('span');
+   keys.forEach(k=>{const l=list.filter(x=>at(x).startsWith(k)),i=sum(l,'in'),o=sum(l,'out'),r=node('span');
     if(i)r.append(node('span','+'+money(i),'in'),' ');if(o)r.append(node('span','−'+money(o),'out'));
     const row=node('div','','line');row.append(node('span',period==='month'?date(k,{day:'numeric',month:'short'}):date(k+'-01',{month:'long'})),r);w.append(row)})}
  }
@@ -390,7 +404,7 @@ function renderNow(){
 for(const id of ['period','pDay','pMonth','pYear'])$(id).onchange=renderNow;
 function renderPlan(){
  const month=$('month').value||iso(new Date()).slice(0,7),[y,m]=month.split('-').map(Number),today=iso(new Date()),last=new Date(y,m,0).getDate();
- const income=items.filter(x=>x.type==='in'&&x.date.startsWith(month)).reduce((a,x)=>a+x.amount,0),out=spent(month);
+ const income=items.filter(x=>x.type==='in'&&pd(x).startsWith(month)).reduce((a,x)=>a+x.amount,0),out=spent(month);
  const paid=b=>items.some(x=>x.billId===b.id&&x.paidFor===month);
  const unpaid=plan.bills.filter(b=>!paid(b)).reduce((a,b)=>a+b.amount,0),free=income-out-unpaid-plan.goal;
  const tips=[],manual=plan.mode==='manual';
@@ -449,7 +463,7 @@ function limitCharts(month,y,m,last,today,income,unpaid){
   $('daily').replaceChildren(box,node('small','วันที่ 1 ถึง '+last+' เส้นคือวงเงินต่อวัน แท่งคือใช้จริง (แดง = เกิน) ไม่รวมบิลประจำ'),info);
  }
  const data=[5,4,3,2,1,0].map(i=>{const k=iso(new Date(y,m-1-i,1)).slice(0,7);
-  const inc=items.filter(x=>x.type==='in'&&x.date.startsWith(k)).reduce((a,x)=>a+x.amount,0);
+  const inc=items.filter(x=>x.type==='in'&&pd(x).startsWith(k)).reduce((a,x)=>a+x.amount,0);
   const [ky,km]=k.split('-').map(Number);
   return {k,limit:plan.mode==='manual'?(plan.monthly||(plan.daily||0)*new Date(ky,km,0).getDate()):Math.max(0,inc-plan.goal),used:spent(k)}});
  const max=Math.max(1,...data.flatMap(x=>[x.limit,x.used])),chart=node('div','','cols'),info=node('p','แตะเดือนเพื่อดูตัวเลข');
@@ -606,7 +620,7 @@ async function scanMany(files){
     card.className='card';if(isText){img.textContent=f;img.style.cssText='max-height:120px;overflow:auto;white-space:pre-wrap;font-size:12px'}else{img.src=URL.createObjectURL(f);img.alt='สลิปใบที่ '+(i+1);img.style.cssText='max-height:180px;max-width:100%'}
     amount.type='number';amount.step='0.01';amount.inputMode='decimal';amount.placeholder='จำนวนเงิน';amount.value=amt?amt.toFixed(2):'';
     date.type='date';date.value=findDate(data.text)||iso(isText?new Date():new Date(f.lastModified));
-    type.removeAttribute('id');const guess=guessType(data.text,plan.myName,digits());type.prepend(new Option('เลือกประเภท',''));type.value=guess||'';if(guess==='in')cat.value='อื่นๆ';
+    type.removeAttribute('id');const guess=guessType(data.text,plan.myName,digits());type.prepend(new Option('เลือกประเภท',''));type.value=guess||(fromCo(data.text)?'in':'');if(type.value==='in')cat.value=fromCo(data.text)?'เงินเดือน':'อื่นๆ';
     const raw=el('details');raw.append(el('summary','ข้อความที่อ่านได้'),el('pre',data.text));raw.lastChild.style.cssText='white-space:pre-wrap;font-size:12px';
     const flag=el('p',guess?'ตั้งอัตโนมัติ: '+{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง (ไม่นับยอด)'}[guess]:plan.myName?'ไม่พบชื่อบัญชีในสลิป กรุณาเลือกประเภทเอง':'ยังไม่ได้ตั้งชื่อบัญชี (ตั้งค่า) กรุณาเลือกประเภทเอง');cat.removeAttribute('id');note.placeholder='บันทึกช่วยจำ';
     const acct=node('select'),toAcct=node('select'),ids=slipAccounts(data.text),ref=findRef(data.text);
@@ -630,7 +644,7 @@ async function scanMany(files){
     busy('กำลังบันทึก',()=>{
     const now=Date.now(),add=queue.map((q,i)=>({id:now+i,type:q.type.value,amount:+q.amount.value,date:q.date.value,cat:q.cat.value,note:q.note.value.trim(),slip:q.slip,acct:q.acct.value,toAcct:q.type.value==='move'?q.toAcct.value:'',ref:q.ref}));
     if(!store([...items,...add]))return;
-    $('month').value=add[add.length-1].date.slice(0,7);clearSlips();render();tab('home');scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว';
+    $('month').value=pd(add[add.length-1]).slice(0,7);clearSlips();render();tab('home');scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว';
     });
    };
    const cancel=el('button','ยกเลิกทั้งหมด');cancel.className='drop';
@@ -651,7 +665,7 @@ const saveOne=()=>{
  if(!(amount>0)||!date){$('status').textContent='กรอกจำนวนเงินและวันที่ก่อน';return}
  if(!store([...items,{id:Date.now(),type:$('type').value,amount,date,cat:$('cat').value,note:$('note').value.trim(),slip:slipHash,acct:$('acct').value,toAcct:$('type').value==='move'?$('toAcct').value:''}]))return;
  slipHash='';$('amount').value=$('note').value='';$('preview').hidden=true;
- $('month').value=date.slice(0,7);const limit=plan.budget[$('cat').value],over=$('type').value==='out'&&limit&&spent(date.slice(0,7),$('cat').value)>limit;
+ $('month').value=pd(items[items.length-1]).slice(0,7);const limit=plan.budget[$('cat').value],over=$('type').value==='out'&&limit&&spent(date.slice(0,7),$('cat').value)>limit;
  clearSlips();render();scrollTo(0,0);$('status').textContent='บันทึกรายการแล้ว'+(over?' หมวดนี้เกินงบแล้ว':'');
 };
 $('save').onclick=()=>+$('amount').value>0&&$('date').value?busy('กำลังบันทึก',saveOne):saveOne();
@@ -732,7 +746,7 @@ function reviewStatement(rows){
  const list=rows.map(r=>{
   const same=items.find(x=>!used.has(x.id)&&x.date===r.date&&Math.abs(x.amount-r.amount)<.005);if(same)used.add(same.id);
   const w=node('div','','card'),other=node('select'),err=node('p','','warn'),on=node('input'),type=$('type').cloneNode(true),cat=$('cat').cloneNode(true),note=node('input'),head=node('label');
-  type.removeAttribute('id');cat.removeAttribute('id');type.prepend(new Option('เลือกประเภท',''));const own=ownSide(r.text,'');type.value=own.mine?'move':r.type;cat.value='อื่นๆ';
+  type.removeAttribute('id');cat.removeAttribute('id');type.prepend(new Option('เลือกประเภท',''));const own=ownSide(r.text,'');type.value=own.mine?'move':r.type;cat.value=type.value==='in'&&(/เงนเดอน|salary|payroll/.test(norm(r.text))||fromCo(r.text))?'เงินเดือน':'อื่นๆ';
   fillAcct(other,own.id,'บัญชีอีกฝั่ง (ถ้ามี)');other.hidden=type.value!=='move';
   type.onchange=()=>{other.hidden=type.value!=='move';w.classList.remove('bad');err.textContent=''};
   on.type='checkbox';on.checked=!same;on.style.cssText='width:auto;min-height:0;margin-right:8px';note.value=r.note;
@@ -751,7 +765,7 @@ function reviewStatement(rows){
   if(clash){jump(clash.w,clash.other,clash.err,'บัญชีอีกฝั่งต้องต่างจากบัญชีของสเตทเมนต์');return}
   busy('กำลังบันทึก',()=>{const now=Date.now(),add=pick.map((q,i)=>{const move=q.type.value==='move',into=move&&q.r.type==='in';
     return {id:now+i,type:q.type.value,amount:q.r.amount,date:q.r.date,cat:q.cat.value,note:q.note.value.trim(),slip:'',acct:!move?acct.value:into?q.other.value:acct.value,toAcct:!move?'':into?acct.value:q.other.value}});
-   if(!store([...items,...add]))return;$('month').value=add[add.length-1].date.slice(0,7);clearSlips();render();scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว'});
+   if(!store([...items,...add]))return;$('month').value=pd(add[add.length-1]).slice(0,7);clearSlips();render();scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว'});
  };
  acct.onchange=()=>list.forEach(q=>{const o=ownSide(q.r.text,acct.value);q.other.value=o.id&&o.id!==acct.value?o.id:''});
  box.replaceChildren(node('p','ตรวจรายการก่อนบันทึก'),acct,...list.map(q=>q.w),msg,all,no);
@@ -789,6 +803,16 @@ $('setPin').onclick=async()=>{const v=$('newPin').value;if(!/^\d{6}$/.test(v)){$
  const salt=crypto.getRandomValues(new Uint8Array(16));plan.lock={salt:b64(salt),hash:b64(await derive(v,salt))};$('newPin').value='';savePlan();$('pmsg').textContent='ตั้ง PIN แล้ว'};
 $('offPin').onclick=()=>{if(confirm('ปิดการล็อกด้วย PIN ?')){delete plan.lock;savePlan();$('pmsg').textContent='ปิด PIN แล้ว'}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>60000)showLock()});
+$('salDay').value=plan.salDay||25;$('salMin').value=plan.salMin||'';
+$('salDay').onchange=()=>{plan.salDay=Math.min(31,Math.max(1,Math.floor(+$('salDay').value)||25));$('salDay').value=plan.salDay;savePlan()};
+$('salMin').onchange=()=>{plan.salMin=Math.max(0,+$('salMin').value||0);savePlan()};
+$('coNum').value=plan.coNum||'';$('coName').value=plan.coName||'';
+function applyCo(){
+ let n=0;const next=items.map(x=>{if(x.type!=='in'||x.cat==='เงินเดือน'||!fromCo(x.note||''))return x;n++;return {...x,cat:'เงินเดือน'}});
+ if(n&&store(next))render();$('pmsg').textContent='บันทึกแล้ว ปรับรายการเดิมเป็นเงินเดือน '+n+' รายการ';
+}
+$('coNum').onchange=()=>{plan.coNum=$('coNum').value.replace(/\D/g,'').slice(-4);if(plan.coNum.length<3)plan.coNum='';$('coNum').value=plan.coNum;savePlan();applyCo()};
+$('coName').onchange=()=>{plan.coName=$('coName').value.trim();savePlan();applyCo()};
 trimDigits();savePlan();showLock();
 $('busy').hidden=true;
 </script>

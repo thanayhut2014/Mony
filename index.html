@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="รายรับจ่าย">
+<link rel="apple-touch-icon" id="icon">
+<title>บันทึกรายรับรายจ่าย</title>
+<style>
+:root{color-scheme:light;--bg:#eef4f3;--card:#fff;--ink:#12302d;--mute:#5d7572;--line:#cfdedb;--main:#0b6e63;--onmain:#fff;--in:#13804a;--out:#b23a48}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0e1b1a;--card:#162826;--ink:#e6f2f0;--mute:#9bb5b1;--line:#2b4441;--main:#4fc2b2;--onmain:#06201d;--in:#62d394;--out:#ff8c99}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Thonburi",sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+main{max-width:480px;margin:auto}
+.sum{background:var(--main);color:var(--onmain);border-radius:20px 20px 4px 4px;padding:18px}
+.sum b{display:block;font-size:36px;font-variant-numeric:tabular-nums}
+.sum div{display:flex;justify-content:space-between}
+input,select,button,.pick{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;width:100%;min-height:46px}
+button,.pick{font-weight:600;text-align:center;display:block}
+.primary{background:var(--main);color:var(--onmain);border:0}
+section{margin-top:16px}
+.row{display:flex;gap:8px;margin-top:8px}
+#status{color:var(--mute);min-height:24px;margin:6px 0}
+#preview{max-height:220px;max-width:100%;display:block;margin:auto}
+li{display:flex;gap:8px;align-items:center;border-bottom:1px dashed var(--line);padding:10px 0}
+ul{list-style:none;padding:0;margin:8px 0}
+li span{flex:1;min-width:0}small{color:var(--mute);display:block}
+.in{color:var(--in)}.out{color:var(--out)}
+li button{width:auto}
+</style>
+</head>
+<body>
+<main>
+<div class="sum">
+ <input type="month" id="month" aria-label="เดือน">
+ <b id="bal">0.00</b>
+ <div><span id="tin"></span><span id="tout"></span></div>
+</div>
+<section>
+ <label class="pick primary">อ่านจากสลิป<input type="file" id="file" accept="image/*" hidden></label>
+ <p id="status">เลือกรูปสลิป หรือกรอกเองด้านล่าง</p>
+ <img id="preview" alt="รูปสลิป" hidden>
+ <div class="row"><select id="type" aria-label="ประเภท"><option value="out">รายจ่าย</option><option value="in">รายรับ</option></select>
+ <input id="amount" type="number" inputmode="decimal" step="0.01" placeholder="จำนวนเงิน" aria-label="จำนวนเงิน"></div>
+ <div class="row"><input id="date" type="date" aria-label="วันที่">
+ <select id="cat" aria-label="หมวด"><option>อาหาร</option><option>เดินทาง</option><option>ของใช้</option><option>บิล/ค่าบ้าน</option><option>เงินเดือน</option><option>อื่นๆ</option></select></div>
+ <div class="row"><input id="note" placeholder="บันทึกช่วยจำ (ร้าน/ชื่อผู้รับ)" aria-label="บันทึก"></div>
+ <div class="row"><button class="primary" id="save">บันทึกรายการ</button></div>
+</section>
+<ul id="list"></ul>
+<button id="export">ส่งออกข้อมูลเป็น CSV</button>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),KEY='money-v1';
+let items=[],slipHash='';
+try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const money=n=>n.toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const iso=d=>new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+$('date').value=iso(new Date());$('month').value=$('date').value.slice(0,7);
+
+(()=>{const c=document.createElement('canvas');c.width=c.height=180;const g=c.getContext('2d');
+g.fillStyle='#0b6e63';g.fillRect(0,0,180,180);g.fillStyle='#fff';g.font='bold 110px sans-serif';g.textAlign='center';g.fillText('฿',90,128);
+$('icon').href=c.toDataURL()})();
+
+function store(next){
+ try{localStorage.setItem(KEY,JSON.stringify(next));items=next;return true}
+ catch(e){$('status').textContent='บันทึกไม่ได้ ตรวจพื้นที่เครื่องหรือปิดโหมดส่วนตัว';return false}
+}
+function render(){
+ const rows=items.filter(x=>x.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
+ const sum=t=>rows.filter(x=>x.type===t).reduce((s,x)=>s+x.amount,0);
+ $('bal').textContent=money(sum('in')-sum('out'))+' ฿';
+ $('tin').textContent='รับ '+money(sum('in'));$('tout').textContent='จ่าย '+money(sum('out'));
+ $('list').replaceChildren(...rows.map(x=>{
+  const li=document.createElement('li'),s=document.createElement('span'),m=document.createElement('small'),a=document.createElement('strong'),b=document.createElement('button');
+  s.textContent=x.note||x.cat;m.textContent=x.date+' '+x.cat;s.append(m);
+  a.className=x.type;a.textContent=(x.type==='in'?'+':'−')+money(x.amount);
+  b.textContent='ลบ';let armed=false;
+  b.onclick=()=>{if(!armed){armed=true;b.textContent='ยืนยันลบ';return}if(store(items.filter(y=>y.id!==x.id)))render()};
+  li.append(s,a,b);return li}));
+}
+function findAmount(text){
+ const lines=text.split('\n'),num=/\d{1,3}(?:,\d{3})*\.\d{2}|\d+\.\d{2}/g;
+ const val=l=>(l.match(num)||[]).map(v=>+v.replace(/,/g,''));
+ for(let i=0;i<lines.length;i++){
+  const l=lines[i].replace(/\s/g,'');
+  if(/จ.?นวน|amount/i.test(l)){const v=[...val(lines[i]),...val(lines[i+1]||'')].find(n=>n>0);if(v)return v}
+ }
+ return Math.max(0,...lines.filter(l=>!/ค่าธรรม|fee/i.test(l.replace(/\s/g,''))).flatMap(val));
+}
+function findDate(text){
+ const M=['มค','กพ','มีค','เมย','พค','มิย','กค','สค','กย','ตค','พย','ธค'];
+ const t=text.replace(/[.\s]/g,'');
+ for(let i=0;i<12;i++){
+  const r=t.match(new RegExp('(\\d{1,2})'+M[i]+'(\\d{4}|\\d{2})'));
+  if(r){let y=+r[2];if(y<100)y+=2500;if(y>2400)y-=543;return `${y}-${String(i+1).padStart(2,'0')}-${r[1].padStart(2,'0')}`}
+ }
+}
+$('file').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;e.target.value='';
+ $('preview').src=URL.createObjectURL(f);$('preview').hidden=false;
+ $('amount').value='';$('note').value='';$('save').disabled=true;
+ try{
+  const h=await crypto.subtle.digest('SHA-256',await f.arrayBuffer());
+  slipHash=[...new Uint8Array(h)].map(b=>b.toString(16).padStart(2,'0')).join('');
+  $('status').textContent='กำลังอ่านสลิป ครั้งแรกอาจใช้เวลาสักครู่';
+  const w=await Tesseract.createWorker(['tha','eng']);
+  const {data}=await w.recognize(f);await w.terminate();
+  const amt=findAmount(data.text),d=findDate(data.text);
+  if(amt)$('amount').value=amt.toFixed(2);
+  $('date').value=d||iso(new Date(f.lastModified));
+  $('status').textContent=(items.some(x=>x.slip===slipHash)?'สลิปนี้เคยบันทึกแล้ว ':'')+(amt?'ตรวจยอดและวันที่ให้ตรงกับสลิป แล้วกดบันทึก':'อ่านยอดไม่เจอ กรุณากรอกเอง');
+ }catch(err){$('status').textContent='อ่านสลิปไม่สำเร็จ ตรวจอินเทอร์เน็ต หรือกรอกเอง'}
+ $('save').disabled=false;
+};
+$('save').onclick=()=>{
+ const amount=+$('amount').value,date=$('date').value;
+ if(!(amount>0)||!date){$('status').textContent='กรอกจำนวนเงินและวันที่ก่อน';return}
+ if(!store([...items,{id:Date.now(),type:$('type').value,amount,date,cat:$('cat').value,note:$('note').value.trim(),slip:slipHash}]))return;
+ slipHash='';$('amount').value=$('note').value='';$('preview').hidden=true;
+ $('month').value=date.slice(0,7);$('status').textContent='บันทึกรายการแล้ว';render();
+};
+$('month').onchange=render;
+$('export').onclick=async()=>{
+ const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
+ const csv='\ufeff'+['วันที่,ประเภท,จำนวน,หมวด,บันทึก',...items.map(x=>[x.date,x.type==='in'?'รายรับ':'รายจ่าย',x.amount,x.cat,x.note].map(q).join(','))].join('\n');
+ const f=new File([csv],'money.csv',{type:'text/csv'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+ const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+};
+render();
+</script>
+</body>
+</html>

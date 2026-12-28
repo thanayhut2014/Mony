@@ -6,10 +6,10 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="รายรับจ่าย">
 <link rel="apple-touch-icon" id="icon">
-<meta name="theme-color" content="#0b0a08">
+<meta name="theme-color" content="#0a0810">
 <title>บันทึกรายรับรายจ่าย</title>
 <style>
-:root{color-scheme:dark;--bg:#0b0a08;--card:#17140f;--ink:#f5ecd6;--mute:#b3a689;--line:#453a22;--main:#d4af37;--onmain:#14100a;--in:#62d394;--out:#ff7b86}
+:root{color-scheme:dark;--bg:#0a0810;--card:#151122;--ink:#f1edff;--mute:#aaa0c4;--line:#352a55;--main:#7c3aed;--onmain:#fff;--in:#62d394;--out:#ff7b86}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,"Thonburi",sans-serif;padding:calc(env(safe-area-inset-top) + 16px) 16px calc(env(safe-area-inset-bottom) + 24px)}
 main{max-width:480px;margin:auto}
@@ -77,12 +77,12 @@ li{flex-wrap:wrap}li span{min-width:45%}
 .line span:first-child{min-width:0;overflow-wrap:anywhere}
 .ball{width:60px;height:64px;margin:0 auto;position:relative}
 .ball i,.ball s{position:absolute;left:50%;text-decoration:none;border-radius:50%}
-.ball i{width:18px;height:18px;margin-left:-9px;bottom:10px;background:#e6c35c;animation:hop .55s cubic-bezier(.3,0,.7,1) infinite alternate}
+.ball i{width:18px;height:18px;margin-left:-9px;bottom:10px;background:#a78bfa;animation:hop .55s cubic-bezier(.3,0,.7,1) infinite alternate}
 .ball s{width:30px;height:7px;margin-left:-15px;bottom:0;background:#777;animation:shade .55s cubic-bezier(.3,0,.7,1) infinite alternate}
 @keyframes hop{from{transform:translateY(-36px)}to{transform:translateY(0) scale(1.15,.85)}}
 @keyframes shade{from{transform:scale(.6);opacity:.35}to{transform:scale(1);opacity:.8}}
 @media(prefers-reduced-motion:reduce){.ball i,.ball s{animation-duration:1.4s}}
-.tile{background:#141414;color:#f5ecd6;border:1px solid #d4af37;border-radius:20px;padding:16px;text-align:center;min-width:150px}
+.tile{background:#141414;color:#f1edff;border:1px solid #7c3aed;border-radius:20px;padding:16px;text-align:center;min-width:150px}
 #busy{position:fixed;inset:0;z-index:20;display:grid;place-content:center;background:rgba(0,0,0,.45)}
 #busy[hidden]{display:none}
 .drop{color:var(--out);border-color:var(--out)}
@@ -129,7 +129,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 <h2>เงินใช้ได้รายเดือน</h2><div id="monthly"></div>
 </div>
 <div id="settings" hidden>
-<h2>ชื่อของคุณบนสลิป</h2><input id="myName" placeholder="ชื่อจริง ตามที่ขึ้นบนสลิป (ไม่ต้องใส่คำนำหน้า)" aria-label="ชื่อของคุณบนสลิป">
+<h2>ชื่อของคุณบนสลิป</h2><input id="myName" placeholder="ชื่อ นามสกุล (หลายแบบคั่นด้วย , )" aria-label="ชื่อของคุณบนสลิป">
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
 <div class="row"><input id="bName" placeholder="ชื่อบิล" aria-label="ชื่อบิล"></div>
@@ -151,7 +151,7 @@ const iso=d=>new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
 $('date').value=iso(new Date());$('month').value=$('date').value.slice(0,7);
 
 (()=>{const c=document.createElement('canvas');c.width=c.height=180;const g=c.getContext('2d');
-g.fillStyle='#0b0a08';g.fillRect(0,0,180,180);g.fillStyle='#d4af37';g.font='bold 110px sans-serif';g.textAlign='center';g.fillText('฿',90,128);
+g.fillStyle='#0a0810';g.fillRect(0,0,180,180);g.fillStyle='#a78bfa';g.font='bold 110px sans-serif';g.textAlign='center';g.fillText('฿',90,128);
 $('icon').href=c.toDataURL()})();
 
 const pending=new Map();
@@ -432,13 +432,29 @@ function findAmount(text){
  }
  return Math.max(0,...lines.filter(l=>!/ค่าธรรม|fee|คงเหลือ|balance/i.test(l.replace(/\s/g,''))).flatMap(val));
 }
+// ลบช่องว่าง จุด และสระบน/ล่างกับวรรณยุกต์ ที่ OCR มักอ่านพลาด
+const norm=t=>t.toLowerCase().replace(/[\s.\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g,'');
+function nameSpots(t,names){
+ const spots=[];
+ for(const full of names.split(',')){
+  const [first,last]=full.trim().replace(/^(นางสาว|นาย|นาง|น\.ส\.|mr\.?\s|mrs\.?\s|miss\s|ms\.?\s)\s*/i,'').split(/\s+/);
+  const f=norm(first||''),l=norm(last||'');if(f.length<2)continue;
+  for(let i=t.indexOf(f);i>=0;i=t.indexOf(f,i+f.length)){
+   const next=t[i+f.length];
+   // นามสกุลบนสลิปมักถูกย่อ จึงเทียบแค่ตัวแรก
+   if(!l||!next||next===l[0]||next===l.replace(/^[เแโใไ]/,"")[0]||!/[a-zก-ฮเแโใไ]/.test(next)||/^(ธ|ธนาคาร|bank|x)/.test(t.slice(i+f.length)))spots.push(i);
+  }
+ }
+ return spots.sort((a,b)=>a-b);
+}
 function guessType(text,name){
- const t=text.replace(/\s/g,'').toLowerCase(),n=(name||'').replace(/\s/g,'').toLowerCase();
- if(/เงินเข้า|ได้รับเงิน|รับเงินสำเร็จ/.test(t))return 'in';
- const masks=[...t.matchAll(/[x×*]{2,}/g)],at=n?t.indexOf(n):-1;
- if(at<0||masks.length<2)return null;
- if(t.indexOf(n,at+n.length)>=0)return 'move';
- return at<masks[0].index?'out':'in';
+ const t=norm(text),spots=nameSpots(t,name||'');
+ const mask=t.search(/[x×*]{2,}/),to=t.search(/ไปยง|ไปที|ผรบ|\nto/);
+ const split=mask>=0?mask:to;
+ if(split>=0&&spots.some(i=>i<split)&&spots.some(i=>i>split))return 'move';
+ if(/เงินเข้า|ได้รับเงิน|รับเงินสำเร็จ/.test(text.replace(/\s/g,'')))return 'in';
+ if(!spots.length||split<0)return null;
+ return spots[0]<split?'out':'in';
 }
 $('myName').value=plan.myName||'';
 $('myName').onchange=()=>{plan.myName=$('myName').value.trim();savePlan()};
@@ -471,7 +487,7 @@ async function scanMany(files){
     amount.type='number';amount.step='0.01';amount.inputMode='decimal';amount.placeholder='จำนวนเงิน';amount.value=amt?amt.toFixed(2):'';
     date.type='date';date.value=findDate(data.text)||iso(isText?new Date():new Date(f.lastModified));
     type.removeAttribute('id');const guess=guessType(data.text,plan.myName);if(guess){type.value=guess;if(guess==='in')cat.value='อื่นๆ'}
-    const flag=el('p',guess?'แอปเดาว่าเป็น'+{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง (ไม่นับยอด)'}[guess]:'แยกเข้าออกไม่ได้ กรุณาเลือกเอง');cat.removeAttribute('id');note.placeholder='บันทึกช่วยจำ';
+    const flag=el('p',guess?'ตั้งอัตโนมัติ: '+{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง (ไม่นับยอด)'}[guess]:plan.myName?'ไม่พบชื่อบัญชีในสลิป กรุณาเลือกประเภทเอง':'ยังไม่ได้ตั้งชื่อบัญชี (ตั้งค่า) กรุณาเลือกประเภทเอง');cat.removeAttribute('id');note.placeholder='บันทึกช่วยจำ';
     const item={slip,amount,date,type,cat,note};
     drop.onclick=()=>{queue.splice(queue.indexOf(item),1);pending.delete(slip);card.remove();if(!queue.length){clearSlips();$('status').textContent='ลบสลิปออกหมดแล้ว'}};
     card.append(img,flag,amount,date,type,cat,note,drop);box.append(card);queue.push(item);

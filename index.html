@@ -91,6 +91,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 .move{color:#a78bfa}.warn{color:var(--out);font-weight:600}
 #lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:grid;place-content:center;gap:12px;padding:24px;text-align:center}
 #lock[hidden]{display:none}
+.bad{border:2px solid var(--out)!important}
 </style>
 </head>
 <body>
@@ -145,6 +146,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 <div class="row"><button id="recheck">ตรวจประเภทสลิปที่บันทึกแล้วใหม่</button></div><p id="rmsg" role="status"></p><details id="rawSample" hidden><summary>ข้อความที่อ่านได้จากใบที่แยกไม่ได้</summary><pre style="white-space:pre-wrap;font-size:12px"></pre></details>
 <h2>บัญชีธนาคารและกระเป๋าเงิน</h2><div id="accounts"></div>
 <div class="row"><select id="aBank" aria-label="ธนาคารหรือกระเป๋าเงิน"><option>K PLUS</option><option>MAKE by KBank</option><option>SCB EASY</option><option>Bangkok Bank</option><option>ttb touch</option><option>krungsri</option><option>Krungthai</option><option>ShopeePay</option><option>7-Eleven</option><option>เงินสด</option><option>ธนาคารอื่น</option></select><input id="aDigits" inputmode="numeric" placeholder="เลขท้าย (ถ้ามี)" aria-label="เลขท้ายบัญชีใหม่"></div>
+<div class="row"><input id="aPP" inputmode="numeric" placeholder="เลขท้ายเบอร์พร้อมเพย์ (ถ้าผูกไว้)" aria-label="เลขท้ายเบอร์พร้อมเพย์"></div>
 <div class="row"><input id="aOpen" type="number" inputmode="decimal" placeholder="ยอดตั้งต้น" aria-label="ยอดตั้งต้น"><button id="aAdd">เพิ่มบัญชี</button></div>
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
@@ -203,12 +205,13 @@ async function busy(text,job){
 }
 const accounts=()=>plan.accounts||[];
 const acctName=id=>{const a=accounts().find(a=>a.id==id);return a?a.bank+(a.digits?' ••'+a.digits.slice(-2):''):''};
-const digits=()=>[plan.myAcct,...accounts().map(a=>a.digits)].filter(Boolean).join(',');
+const ends=a=>[a.digits,a.pp].filter(Boolean);
+const digits=()=>[plan.myAcct,...accounts().flatMap(ends)].filter(Boolean).join(',');
 function fillAcct(sel,value,label){sel.replaceChildren(new Option(label||'ไม่ระบุบัญชี',''),...accounts().map(a=>new Option(acctName(a.id),a.id)));sel.value=acctName(value)?value:'';return sel}
 const balance=a=>items.reduce((s,x)=>s+(x.acct==a.id?(x.type==='in'?x.amount:-x.amount):0)+(x.type==='move'&&x.toAcct==a.id?x.amount:0),a.open||0);
 function slipAccounts(text){
  const found=[];
- for(const l of text.split('\n'))if(/[x×*]{2,}/i.test(l)){const a=accounts().find(a=>a.digits&&l.replace(/\D/g,'').includes(a.digits));if(a)found.push(a.id)}
+ for(const l of text.split('\n'))if(/[x×*]{2,}/i.test(l)){const a=accounts().find(a=>ends(a).some(d=>l.replace(/\D/g,'').includes(d)));if(a)found.push(a.id)}
  return found;
 }
 const findRef=t=>(t.match(/\b(?=[A-Za-z]*\d)[A-Za-z0-9]{15,}\b/)||[''])[0];
@@ -226,14 +229,15 @@ function editItem(x){
 }
 function editAccount(a){
  const box=node('div','','viewer'),f=(el,label)=>{const l=node('label',label);l.append(el);box.append(l);return el};
- const bank=f($('aBank').cloneNode(true),'ธนาคารหรือกระเป๋าเงิน'),num=f(node('input'),'เลขท้าย 4 ตัว (เว้นว่างได้)'),open=f(node('input'),'ยอดตั้งต้น');
+ const bank=f($('aBank').cloneNode(true),'ธนาคารหรือกระเป๋าเงิน'),num=f(node('input'),'เลขท้าย 4 ตัว (เว้นว่างได้)'),pp=f(node('input'),'เลขท้ายเบอร์พร้อมเพย์ (เว้นว่างได้)'),open=f(node('input'),'ยอดตั้งต้น');
+ pp.inputMode='numeric';pp.value=a.pp||'';
  bank.removeAttribute('id');if(![...bank.options].some(o=>o.value===a.bank))bank.add(new Option(a.bank));bank.value=a.bank;
  num.inputMode='numeric';num.value=a.digits||'';open.type='number';open.inputMode='decimal';open.value=a.open||0;
  const ok=node('button','บันทึกการแก้ไข','primary'),no=node('button','ยกเลิก'),msg=node('p','','warn');
  no.onclick=()=>box.remove();
  ok.onclick=()=>{const d=num.value.replace(/\D/g,'').slice(-4);
   if(num.value.trim()&&d.length<3){msg.textContent='เลขท้ายต้องมี 3–4 ตัว หรือเว้นว่างไว้';return}
-  Object.assign(a,{bank:bank.value,digits:d,open:+open.value||0});box.remove();savePlan()};
+  Object.assign(a,{bank:bank.value,digits:d,pp:pp.value.replace(/\D/g,'').slice(-4),open:+open.value||0});box.remove();savePlan()};
  box.append(msg,ok,no);document.body.append(box);
 }
 function renderAccounts(){
@@ -243,7 +247,7 @@ function renderAccounts(){
   open.onchange=()=>{a.open=+open.value||0;savePlan()};
   del.onclick=()=>{if(confirm('ลบบัญชี '+acctName(a.id)+' ?')){plan.accounts=accounts().filter(b=>b!==a);savePlan()}};
   const ed=node('button','แก้ไขบัญชี');ed.onclick=()=>editAccount(a);
-  w.append(node('strong',money(balance(a))),node('span',acctName(a.id)),node('small','ยอดตั้งต้น'),open,ed,del);return w}));
+  w.append(node('strong',money(balance(a))),node('span',acctName(a.id)+(a.pp?' · พร้อมเพย์ ••'+a.pp.slice(-2):'')),node('small','ยอดตั้งต้น'),open,ed,del);return w}));
 }
 function store(next){
  const fresh=next.filter(x=>pending.has(x.slip)&&!items.includes(x));
@@ -619,7 +623,10 @@ async function scanMany(files){
   if(queue.length){
    const all=el('button','บันทึกทั้งหมด');all.className='primary';
    all.onclick=()=>{
-    if(queue.some(q=>!(+q.amount.value>0)||!q.date.value||!q.type.value)){$('status').textContent='มีใบที่ยังไม่มียอด วันที่ หรือประเภท กรอกให้ครบก่อน';return}
+    const q=queue.find(q=>!(+q.amount.value>0)||!q.date.value||!q.type.value);
+    if(q){const field=!(+q.amount.value>0)?q.amount:!q.date.value?q.date:q.type;$('status').textContent='มีใบที่ยังกรอกไม่ครบ';
+     let err=field.parentNode.querySelector('.miss');if(!err){err=node('p','','warn miss');field.parentNode.append(err)}
+     jump(field.parentNode,field,err,'กรอกช่องที่มีกรอบแดงก่อน');return}
     busy('กำลังบันทึก',()=>{
     const now=Date.now(),add=queue.map((q,i)=>({id:now+i,type:q.type.value,amount:+q.amount.value,date:q.date.value,cat:q.cat.value,note:q.note.value.trim(),slip:q.slip,acct:q.acct.value,toAcct:q.type.value==='move'?q.toAcct.value:'',ref:q.ref}));
     if(!store([...items,...add]))return;
@@ -651,7 +658,7 @@ $('save').onclick=()=>+$('amount').value>0&&$('date').value?busy('กำลั�
 $('month').onchange=render;$('q').oninput=$('fType').onchange=$('fAcct').onchange=render;
 $('type').onchange=()=>$('toAcct').hidden=$('type').value!=='move';
 $('aAdd').onclick=()=>{const d=$('aDigits').value.replace(/\D/g,'').slice(-4);if(d&&d.length<3){alert('เลขท้ายบัญชีต้องมี 3–4 ตัว หรือเว้นว่างไว้');return}
- plan.accounts=[...accounts(),{id:String(Date.now()),bank:$('aBank').value,digits:d,open:+$('aOpen').value||0}];$('aDigits').value=$('aOpen').value='';savePlan()};
+ plan.accounts=[...accounts(),{id:String(Date.now()),bank:$('aBank').value,digits:d,pp:$('aPP').value.replace(/\D/g,'').slice(-4),open:+$('aOpen').value||0}];$('aPP').value=$('aDigits').value=$('aOpen').value='';savePlan()};
 $('export').onclick=async()=>{
  const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
  const csv='\ufeff'+['วันที่,ประเภท,จำนวน,หมวด,บันทึก',...items.map(x=>[x.date,{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง'}[x.type],x.amount,x.cat,x.note].map(q).join(','))].join('\n');
@@ -659,6 +666,20 @@ $('export').onclick=async()=>{
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
+function thaiDate(l){
+ const M=['ม\\.?\\s?ค','ก\\.?\\s?พ','มี\\.?\\s?ค','เม\\.?\\s?ย','พ\\.?\\s?ค','มิ\\.?\\s?ย','ก\\.?\\s?ค','ส\\.?\\s?ค','ก\\.?\\s?ย','ต\\.?\\s?ค','พ\\.?\\s?ย','ธ\\.?\\s?ค'];
+ for(let i=0;i<12;i++){
+  const m=l.match(new RegExp('^\\s*(\\d{1,2})\\s*'+M[i]+'\\s?\\.?\\s*(25\\d\\d|20\\d\\d|\\d\\d)(?!\\d)(.*)$'));
+  if(m){let y=+m[2];if(y<100)y+=y>50?2500:2000;if(y>2400)y-=543;return [`${y}-${String(i+1).padStart(2,'0')}-${m[1].padStart(2,'0')}`,m[3]]}
+ }
+}
+// คู่โอนเป็นบัญชีหรือชื่อของเราเอง
+function ownSide(text,stmtId){
+ const seen=[...text.matchAll(/[x×*]+[-\s]?(\d{3,4})/gi),...text.matchAll(/\b0\d{5}(\d{4})\b/g)].map(m=>m[1]);
+ const a=accounts().find(a=>a.id!==stmtId&&ends(a).some(d=>seen.some(e=>d.endsWith(e))));
+ const known=(plan.myAcct||'').split(',').some(d=>d&&seen.includes(d));
+ return {mine:!!a||known||nameSpots(norm(text),plan.myName||'').length>0,id:a?a.id:''};
+}
 // อ่านสเตทเมนต์: แยกรับ/จ่ายจากการเปลี่ยนแปลงของยอดคงเหลือ
 function parseStatement(lines){
  const nums=l=>(l.match(/-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2}/g)||[]).map(v=>+v.replace(/,/g,''));
@@ -668,9 +689,9 @@ function parseStatement(lines){
   const m=l.match(/^\s*(\d{1,2})[-\/](\d{1,2})[-\/](\d{4}|\d{2})(?!\d)(.*)$/);
   let date,rest;
   if(m){let y=+m[3];if(y<100)y+=y>50?2500:2000;if(y>2400)y-=543;date=`${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;rest=m[4]}
-  else{date=/^\s*\d{1,2}\s*[ก-ฮ]/.test(l)&&findDate(l);rest=l}
+  else{const th=thaiDate(l);if(th){date=th[0];rest=th[1]}}
   const v=nums(rest||'');if(!date||!v.length)continue;
-  rows.push({date,v,note:rest.replace(/-?[\d,]+\.\d{2}|\d{1,2}:\d{2}(:\d{2})?/g,' ').replace(/\s+/g,' ').trim().slice(0,80)});
+  rows.push({date,v,text:rest,note:rest.replace(/-?[\d,]+\.\d{2}|\d{1,2}:\d{2}(:\d{2})?/g,' ').replace(/\s+/g,' ').trim().slice(0,80)});
  }
  if(rows.length>1&&rows[0].date>rows[rows.length-1].date)rows.reverse();
  let prev=open;
@@ -681,7 +702,10 @@ function parseStatement(lines){
    if(prev!==null){const d=Math.round((bal-prev)*100)/100,hit=r.v.slice(0,-1).find(a=>Math.abs(Math.abs(a)-Math.abs(d))<.005);if(hit!==undefined){amount=Math.abs(hit);type=d>0?'in':'out'}}
    prev=bal;
   }
-  return {date:r.date,amount,type,note:r.note};
+  const t=norm(r.text);
+  if(/รบเงน|รบโอน|เงนโอนเขา|โอนเขา|ฝากเงน|ดอกเบยรบ/.test(t))type='in';
+  else if(/โอนเงนออก|โอนออก|โอนเงนไป|ชาระ|ชำระ|จายบล|ถอน|หกบญช|ซอสนคา/.test(t))type='out';
+  return {date:r.date,amount,type,note:r.note,text:r.text};
  }).filter(r=>r.amount>0);
 }
 const script=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>{e.remove();no(new Error('net'))};document.head.append(e)});
@@ -707,22 +731,29 @@ function reviewStatement(rows){
  const box=$('batch'),acct=fillAcct(node('select'),'','เลือกบัญชีของสเตทเมนต์นี้'),used=new Set();
  const list=rows.map(r=>{
   const same=items.find(x=>!used.has(x.id)&&x.date===r.date&&Math.abs(x.amount-r.amount)<.005);if(same)used.add(same.id);
-  const w=node('div','','card'),on=node('input'),type=$('type').cloneNode(true),cat=$('cat').cloneNode(true),note=node('input'),head=node('label');
-  type.removeAttribute('id');cat.removeAttribute('id');type.prepend(new Option('เลือกประเภท',''));type.value=r.type;if(r.type==='in')cat.value='อื่นๆ';
+  const w=node('div','','card'),other=node('select'),err=node('p','','warn'),on=node('input'),type=$('type').cloneNode(true),cat=$('cat').cloneNode(true),note=node('input'),head=node('label');
+  type.removeAttribute('id');cat.removeAttribute('id');type.prepend(new Option('เลือกประเภท',''));const own=ownSide(r.text,'');type.value=own.mine?'move':r.type;cat.value='อื่นๆ';
+  fillAcct(other,own.id,'บัญชีอีกฝั่ง (ถ้ามี)');other.hidden=type.value!=='move';
+  type.onchange=()=>{other.hidden=type.value!=='move';w.classList.remove('bad');err.textContent=''};
   on.type='checkbox';on.checked=!same;on.style.cssText='width:auto;min-height:0;margin-right:8px';note.value=r.note;
-  head.append(on,r.date+' · '+money(r.amount)+' บาท');w.append(head);
+  head.append(on,new Date(r.date+'T12:00').toLocaleDateString('th-TH',{dateStyle:'medium'})+' · '+money(r.amount)+' บาท');w.append(head);
   if(same)w.append(node('p','อาจมีอยู่แล้ว (วันที่และยอดตรงกัน) ติ๊กถ้าต้องการบันทึกเพิ่ม','warn'));
-  w.append(type,cat,note);return {r,w,on,type,cat,note};
+  w.append(type,other,cat,note,err);return {r,w,on,type,cat,note,other,err};
  });
  const all=node('button','บันทึกรายการที่เลือก','primary'),no=node('button','ยกเลิก','drop'),msg=node('p','','warn');
  no.onclick=()=>{clearSlips();$('status').textContent='ยกเลิกแล้ว ไม่ได้บันทึกรายการ'};
  all.onclick=()=>{
   const pick=list.filter(q=>q.on.checked);
-  if(!pick.length||pick.some(q=>!q.type.value)){msg.textContent=pick.length?'เลือกประเภทให้ครบก่อน':'ยังไม่ได้เลือกรายการ';return}
+  if(!pick.length){msg.textContent='ยังไม่ได้เลือกรายการ';return}
+  const miss=pick.filter(q=>!q.type.value);
+  if(miss.length){msg.textContent='ยังไม่ได้เลือกประเภท '+miss.length+' รายการ';jump(miss[0].w,miss[0].type,miss[0].err,'เลือกประเภทของรายการนี้ (เหลือ '+miss.length+')');return}
+  const clash=pick.find(q=>q.type.value==='move'&&acct.value&&q.other.value===acct.value);
+  if(clash){jump(clash.w,clash.other,clash.err,'บัญชีอีกฝั่งต้องต่างจากบัญชีของสเตทเมนต์');return}
   busy('กำลังบันทึก',()=>{const now=Date.now(),add=pick.map((q,i)=>{const move=q.type.value==='move',into=move&&q.r.type==='in';
-    return {id:now+i,type:q.type.value,amount:q.r.amount,date:q.r.date,cat:q.cat.value,note:q.note.value.trim(),slip:'',acct:into?'':acct.value,toAcct:into?acct.value:''}});
+    return {id:now+i,type:q.type.value,amount:q.r.amount,date:q.r.date,cat:q.cat.value,note:q.note.value.trim(),slip:'',acct:!move?acct.value:into?q.other.value:acct.value,toAcct:!move?'':into?acct.value:q.other.value}});
    if(!store([...items,...add]))return;$('month').value=add[add.length-1].date.slice(0,7);clearSlips();render();scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว'});
  };
+ acct.onchange=()=>list.forEach(q=>{const o=ownSide(q.r.text,acct.value);q.other.value=o.id&&o.id!==acct.value?o.id:''});
  box.replaceChildren(node('p','ตรวจรายการก่อนบันทึก'),acct,...list.map(q=>q.w),msg,all,no);
 }
 $('stm').onchange=async e=>{
@@ -734,12 +765,17 @@ $('stm').onchange=async e=>{
  catch(err){$('status').textContent='เปิด PDF ไม่สำเร็จ ตรวจรหัสผ่านและอินเทอร์เน็ตแล้วลองใหม่'}
  finally{endLoad()}
 };
+function jump(card,field,err,text){
+ err.textContent=text;card.classList.add('bad');field.classList.add('bad');
+ field.addEventListener('change',()=>{card.classList.remove('bad');field.classList.remove('bad');err.textContent=''},{once:true});
+ card.scrollIntoView({behavior:'smooth',block:'center'});field.focus({preventScroll:true});
+}
 const last4=v=>(v||'').split(',').map(a=>a.replace(/\D/g,'').slice(-4)).filter(Boolean).join(',');
 function b64(x){let t='';for(const c of new Uint8Array(x))t+=String.fromCharCode(c);return btoa(t)}
 function un64(t){return Uint8Array.from(atob(t),c=>c.charCodeAt(0))}
 async function derive(pw,salt){return crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']),256)}
 async function aesKey(pw,salt){return crypto.subtle.importKey('raw',await derive(pw,salt),'AES-GCM',false,['encrypt','decrypt'])}
-function trimDigits(){plan.myAcct=last4(plan.myAcct);accounts().forEach(a=>a.digits=last4(a.digits));$('myAcct').value=plan.myAcct}
+function trimDigits(){plan.myAcct=last4(plan.myAcct);accounts().forEach(a=>{a.digits=last4(a.digits);a.pp=last4(a.pp)});$('myAcct').value=plan.myAcct}
 function showLock(){if(!plan.lock)return;$('lock').hidden=false;document.querySelector('main').inert=true;$('pin').value=''}
 let checking=false,hiddenAt=0;
 $('unlock').onclick=async()=>{

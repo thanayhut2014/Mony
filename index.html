@@ -89,9 +89,12 @@ li{flex-wrap:wrap}li span{min-width:45%}
 .drop{color:var(--out);border-color:var(--out)}
 .sum,.primary{box-shadow:0 0 22px #a855f766}.card{box-shadow:0 0 16px #9333ea22}
 .move{color:#a78bfa}.warn{color:var(--out);font-weight:600}
+#lock{position:fixed;inset:0;z-index:30;background:var(--bg);display:grid;place-content:center;gap:12px;padding:24px;text-align:center}
+#lock[hidden]{display:none}
 </style>
 </head>
 <body>
+<div id="lock" hidden><h2>ใส่ PIN</h2><input id="pin" type="password" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="PIN"><button class="primary" id="unlock">ปลดล็อก</button><p id="lockMsg" class="warn" role="status"></p></div>
 <div id="busy" role="status"><div class="tile"><div class="ball" aria-hidden="true"><i></i><s></s></div><div id="busyText">กำลังโหลด</div></div></div>
 <main>
 <div class="sum">
@@ -136,17 +139,19 @@ li{flex-wrap:wrap}li span{min-width:45%}
 </div>
 <div id="settings" hidden>
 <h2>ชื่อของคุณบนสลิป</h2><input id="myName" placeholder="ชื่อ นามสกุล (หลายแบบคั่นด้วย , )" aria-label="ชื่อของคุณบนสลิป">
-<div class="row"><input id="myAcct" inputmode="numeric" placeholder="เลขท้ายบัญชี/พร้อมเพย์ เช่น 7613" aria-label="เลขท้ายบัญชี"></div>
+<div class="row"><input id="myAcct" type="password" autocomplete="off" inputmode="numeric" placeholder="เลขท้ายบัญชี/พร้อมเพย์ เช่น 7613" aria-label="เลขท้ายบัญชี"></div>
 <small>ใส่เลข 4 ตัวตามที่เห็นบนสลิป หลายบัญชีคั่นด้วย ,</small>
 <div class="row"><button id="recheck">ตรวจประเภทสลิปที่บันทึกแล้วใหม่</button></div><p id="rmsg" role="status"></p><details id="rawSample" hidden><summary>ข้อความที่อ่านได้จากใบที่แยกไม่ได้</summary><pre style="white-space:pre-wrap;font-size:12px"></pre></details>
-<h2>บัญชีธนาคาร</h2><div id="accounts"></div>
-<div class="row"><select id="aBank" aria-label="ธนาคาร"><option>KBank</option><option>SCB</option><option>Krungthai</option><option>ธนาคารอื่น</option></select><input id="aDigits" inputmode="numeric" placeholder="เลขท้าย 4 ตัว" aria-label="เลขท้ายบัญชีใหม่"></div>
+<h2>บัญชีธนาคารและกระเป๋าเงิน</h2><div id="accounts"></div>
+<div class="row"><select id="aBank" aria-label="ธนาคารหรือกระเป๋าเงิน"><option>K PLUS</option><option>MAKE by KBank</option><option>SCB EASY</option><option>Bangkok Bank</option><option>ttb touch</option><option>krungsri</option><option>Krungthai</option><option>ShopeePay</option><option>7-Eleven</option><option>เงินสด</option><option>ธนาคารอื่น</option></select><input id="aDigits" inputmode="numeric" placeholder="เลขท้าย (ถ้ามี)" aria-label="เลขท้ายบัญชีใหม่"></div>
 <div class="row"><input id="aOpen" type="number" inputmode="decimal" placeholder="ยอดตั้งต้น" aria-label="ยอดตั้งต้น"><button id="aAdd">เพิ่มบัญชี</button></div>
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
 <div class="row"><input id="bName" placeholder="ชื่อบิล" aria-label="ชื่อบิล"></div>
 <div class="row"><input id="bAmt" type="number" inputmode="decimal" placeholder="จำนวนเงิน" aria-label="จำนวนเงินบิล"><input id="bDay" type="number" inputmode="numeric" placeholder="ครบกำหนดวันที่" aria-label="วันครบกำหนด"></div>
 <div class="row"><button id="bAdd">เพิ่มบิล</button></div>
+<h2>ความปลอดภัย</h2><input id="newPin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" placeholder="PIN ใหม่ 6 หลัก" aria-label="PIN ใหม่">
+<div class="row"><button id="setPin">ตั้ง PIN</button><button id="offPin">ปิด PIN</button></div>
 <h2>สำรองข้อมูล</h2>
 <div class="row"><button id="backup">สำรองไฟล์</button><label class="pick">กู้คืน<input type="file" id="restore" accept=".json,application/json" hidden></label></div>
 <p id="pmsg" role="status"></p>
@@ -196,7 +201,7 @@ async function busy(text,job){
  finally{await new Promise(ok=>setTimeout(ok,Math.max(0,700-(Date.now()-t))));$('busy').hidden=true;working=false}
 }
 const accounts=()=>plan.accounts||[];
-const acctName=id=>{const a=accounts().find(a=>a.id==id);return a?a.bank+(a.digits?' •'+a.digits:''):''};
+const acctName=id=>{const a=accounts().find(a=>a.id==id);return a?a.bank+(a.digits?' ••'+a.digits.slice(-2):''):''};
 const digits=()=>[plan.myAcct,...accounts().map(a=>a.digits)].filter(Boolean).join(',');
 function fillAcct(sel,value,label){sel.replaceChildren(new Option(label||'ไม่ระบุบัญชี',''),...accounts().map(a=>new Option(acctName(a.id),a.id)));sel.value=acctName(value)?value:'';return sel}
 const balance=a=>items.reduce((s,x)=>s+(x.acct==a.id?(x.type==='in'?x.amount:-x.amount):0)+(x.type==='move'&&x.toAcct==a.id?x.amount:0),a.open||0);
@@ -440,15 +445,23 @@ function limitCharts(month,y,m,last,today,income,unpaid){
 $('bAdd').onclick=()=>{const name=$('bName').value.trim(),amount=+$('bAmt').value,day=Math.floor(+$('bDay').value);
  if(!name||!(amount>0)||!(day>=1&&day<=31)){$('pmsg').textContent='กรอกชื่อ จำนวนเงิน และวันที่ 1–31';return}
  plan.bills.push({id:Date.now(),name,amount,day});$('bName').value=$('bAmt').value=$('bDay').value='';$('pmsg').textContent='';savePlan()};
-$('backup').onclick=async()=>{const f=new File([JSON.stringify({items,plan})],'money-backup.json',{type:'application/json'});
- if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
+$('backup').onclick=async()=>{
+ const pw=prompt('ตั้งรหัสผ่านไฟล์สำรอง (อย่างน้อย 8 ตัว) ถ้าลืมจะเปิดไฟล์ไม่ได้');
+ if(pw===null)return;if(pw.length<8){$('pmsg').textContent='รหัสผ่านต้องมีอย่างน้อย 8 ตัว';return}
+ const salt=crypto.getRandomValues(new Uint8Array(16)),iv=crypto.getRandomValues(new Uint8Array(12));
+ const {lock,...safe}=plan,key=await aesKey(pw,salt);
+ const enc=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify({items,plan:safe})));
+ const f=new File([JSON.stringify({v:2,salt:b64(salt),iv:b64(iv),data:b64(enc)})],'money-backup.json',{type:'application/json'});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]});return}catch(e){if(e.name==='AbortError')return}}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
 $('restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;e.target.value='';
- try{const d=JSON.parse(await f.text());
+ try{let d=JSON.parse(await f.text());
+  if(d.v===2){const pw=prompt('รหัสผ่านไฟล์สำรอง');if(pw===null)return;
+   d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(d.iv)},await aesKey(pw,un64(d.salt)),un64(d.data))))}
   if(!Array.isArray(d.items)||!d.items.every(x=>x.amount>0&&typeof x.date==='string'&&['in','out','move'].includes(x.type))||!d.plan||!Array.isArray(d.plan.bills))throw 0;
   if(!confirm('แทนที่ข้อมูลในเครื่องด้วยไฟล์สำรอง ?'))return;
-  await busy('กำลังกู้คืน',()=>{if(store(d.items)){plan={goal:0,budget:{},...d.plan};savePlan();$('pmsg').textContent='กู้คืนแล้ว'}});
- }catch(err){$('pmsg').textContent='ไฟล์สำรองไม่ถูกต้อง'}};
+  await busy('กำลังกู้คืน',()=>{if(store(d.items)){plan={goal:0,budget:{},...d.plan,lock:plan.lock};trimDigits();savePlan();$('pmsg').textContent='กู้คืนแล้ว'}});
+ }catch(err){$('pmsg').textContent='ไฟล์หรือรหัสผ่านไม่ถูกต้อง'}};
 let worker,onOcr=()=>{},timer;
 function getWorker(){
  if(!worker)worker=Tesseract.createWorker(['tha','eng'],1,{logger:m=>onOcr(m)}).catch(e=>{worker=null;throw e});
@@ -545,7 +558,7 @@ async function recheck(){
 }
 $('recheck').onclick=recheck;
 $('myAcct').value=plan.myAcct||'';
-$('myAcct').onchange=()=>{plan.myAcct=$('myAcct').value.trim();savePlan();if(plan.myAcct)recheck()};
+$('myAcct').onchange=()=>{plan.myAcct=last4($('myAcct').value);$('myAcct').value=plan.myAcct;savePlan();if(plan.myAcct)recheck()};
 $('myName').onchange=()=>{plan.myName=$('myName').value.trim();savePlan();if(plan.myName){recheck()}};
 function findDate(text){
  const M=['มค','กพ','มีค','เมย','พค','มิย','กค','สค','กย','ตค','พย','ธค'];
@@ -623,7 +636,7 @@ const saveOne=()=>{
 $('save').onclick=()=>+$('amount').value>0&&$('date').value?busy('กำลังบันทึก',saveOne):saveOne();
 $('month').onchange=render;$('q').oninput=$('fType').onchange=$('fAcct').onchange=render;
 $('type').onchange=()=>$('toAcct').hidden=$('type').value!=='move';
-$('aAdd').onclick=()=>{const d=$('aDigits').value.replace(/\D/g,'');if(d.length<3){$('pmsg').textContent='ใส่เลขท้ายบัญชี 3–4 ตัว';alert('ใส่เลขท้ายบัญชี 3–4 ตัว');return}
+$('aAdd').onclick=()=>{const d=$('aDigits').value.replace(/\D/g,'').slice(-4);if(d&&d.length<3){alert('เลขท้ายบัญชีต้องมี 3–4 ตัว หรือเว้นว่างไว้');return}
  plan.accounts=[...accounts(),{id:String(Date.now()),bank:$('aBank').value,digits:d,open:+$('aOpen').value||0}];$('aDigits').value=$('aOpen').value='';savePlan()};
 $('export').onclick=async()=>{
  const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
@@ -632,7 +645,26 @@ $('export').onclick=async()=>{
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
-render();
+const last4=v=>(v||'').split(',').map(a=>a.replace(/\D/g,'').slice(-4)).filter(Boolean).join(',');
+function b64(x){let t='';for(const c of new Uint8Array(x))t+=String.fromCharCode(c);return btoa(t)}
+function un64(t){return Uint8Array.from(atob(t),c=>c.charCodeAt(0))}
+async function derive(pw,salt){return crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']),256)}
+async function aesKey(pw,salt){return crypto.subtle.importKey('raw',await derive(pw,salt),'AES-GCM',false,['encrypt','decrypt'])}
+function trimDigits(){plan.myAcct=last4(plan.myAcct);accounts().forEach(a=>a.digits=last4(a.digits));$('myAcct').value=plan.myAcct}
+function showLock(){if(!plan.lock)return;$('lock').hidden=false;document.querySelector('main').inert=true;$('pin').value=''}
+let checking=false,hiddenAt=0;
+$('unlock').onclick=async()=>{
+ if(checking)return;const L=plan.lock,wait=Math.ceil(((L.until||0)-Date.now())/1000);
+ if(wait>0){$('lockMsg').textContent='ลองใหม่ในอีก '+wait+' วินาที';return}
+ checking=true;
+ if(b64(await derive($('pin').value,un64(L.salt)))===L.hash){L.fail=0;L.until=0;$('lock').hidden=true;document.querySelector('main').inert=false;$('lockMsg').textContent=''}
+ else{L.fail=(L.fail||0)+1;if(L.fail>=5)L.until=Date.now()+30000*2**Math.min(L.fail-5,6);$('lockMsg').textContent='PIN ไม่ถูกต้อง'}
+ $('pin').value='';savePlan();checking=false};
+$('setPin').onclick=async()=>{const v=$('newPin').value;if(!/^\d{6}$/.test(v)){$('pmsg').textContent='PIN ต้องเป็นตัวเลข 6 หลัก';return}
+ const salt=crypto.getRandomValues(new Uint8Array(16));plan.lock={salt:b64(salt),hash:b64(await derive(v,salt))};$('newPin').value='';savePlan();$('pmsg').textContent='ตั้ง PIN แล้ว'};
+$('offPin').onclick=()=>{if(confirm('ปิดการล็อกด้วย PIN ?')){delete plan.lock;savePlan();$('pmsg').textContent='ปิด PIN แล้ว'}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)hiddenAt=Date.now();else if(hiddenAt&&Date.now()-hiddenAt>60000)showLock()});
+trimDigits();savePlan();showLock();
 $('busy').hidden=true;
 </script>
 </body>

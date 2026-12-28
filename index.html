@@ -107,6 +107,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 <section>
  <label class="pick primary">อ่านจากสลิป (เลือกได้หลายใบ)<input type="file" id="file" accept="image/*" multiple hidden></label>
  <p id="status">เลือกรูปสลิป หรือกรอกเองด้านล่าง</p>
+ <label class="pick">นำเข้าสเตทเมนต์ PDF<input type="file" id="stm" accept=".pdf,application/pdf" hidden></label>
  <div id="load" role="status" hidden><div class="tile"><div class="ball" aria-hidden="true"><i></i><s></s></div></div><div id="loadText"></div><progress id="loadBar" max="100" value="0"></progress><small id="loadTime"></small></div>
  <img id="preview" alt="รูปสลิป" hidden>
  <textarea id="paste" rows="3" placeholder="วางข้อความจากคำสั่งลัดที่นี่" aria-label="ข้อความจากคำสั่งลัด"></textarea>
@@ -657,6 +658,81 @@ $('export').onclick=async()=>{
  const f=new File([csv],'money.csv',{type:'text/csv'});
  if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){}return}
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
+};
+// อ่านสเตทเมนต์: แยกรับ/จ่ายจากการเปลี่ยนแปลงของยอดคงเหลือ
+function parseStatement(lines){
+ const nums=l=>(l.match(/-?\d{1,3}(?:,\d{3})*\.\d{2}|-?\d+\.\d{2}/g)||[]).map(v=>+v.replace(/,/g,''));
+ const rows=[];let open=null;
+ for(const l of lines){
+  if(/ยอดยกมา|beginning balance|brought forward/i.test(l)){const v=nums(l);if(v.length&&open===null)open=v[v.length-1];continue}
+  const m=l.match(/^\s*(\d{1,2})[-\/](\d{1,2})[-\/](\d{4}|\d{2})(?!\d)(.*)$/);
+  let date,rest;
+  if(m){let y=+m[3];if(y<100)y+=y>50?2500:2000;if(y>2400)y-=543;date=`${y}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;rest=m[4]}
+  else{date=/^\s*\d{1,2}\s*[ก-ฮ]/.test(l)&&findDate(l);rest=l}
+  const v=nums(rest||'');if(!date||!v.length)continue;
+  rows.push({date,v,note:rest.replace(/-?[\d,]+\.\d{2}|\d{1,2}:\d{2}(:\d{2})?/g,' ').replace(/\s+/g,' ').trim().slice(0,80)});
+ }
+ if(rows.length>1&&rows[0].date>rows[rows.length-1].date)rows.reverse();
+ let prev=open;
+ return rows.map(r=>{
+  let amount=Math.abs(r.v[0]),type=r.v[0]<0?'out':'';
+  if(r.v.length>1){
+   const bal=r.v[r.v.length-1];
+   if(prev!==null){const d=Math.round((bal-prev)*100)/100,hit=r.v.slice(0,-1).find(a=>Math.abs(Math.abs(a)-Math.abs(d))<.005);if(hit!==undefined){amount=Math.abs(hit);type=d>0?'in':'out'}}
+   prev=bal;
+  }
+  return {date:r.date,amount,type,note:r.note};
+ }).filter(r=>r.amount>0);
+}
+const script=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>{e.remove();no(new Error('net'))};document.head.append(e)});
+async function pdfLines(file){
+ const cdn='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+ if(!window.pdfjsLib)await script(cdn+'pdf.min.js');
+ pdfjsLib.GlobalWorkerOptions.workerSrc=cdn+'pdf.worker.min.js';
+ const task=pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false});
+ task.onPassword=(give,reason)=>{const pw=prompt(reason===2?'รหัสผ่านไม่ถูกต้อง ลองอีกครั้ง':'รหัสเปิดไฟล์ PDF');if(pw===null)task.destroy();else give(pw)};
+ const doc=await task.promise,lines=[];
+ for(let n=1;n<=doc.numPages;n++){
+  progress('กำลังอ่านหน้า '+n+' จาก '+doc.numPages,(n-1)/doc.numPages*100);
+  const rows=[];
+  for(const it of (await (await doc.getPage(n)).getTextContent()).items){
+   if(!it.str.trim())continue;const x=it.transform[4],y=it.transform[5];
+   let r=rows.find(r=>Math.abs(r.y-y)<3);if(!r)rows.push(r={y,parts:[]});r.parts.push({x,t:it.str});
+  }
+  rows.sort((a,b)=>b.y-a.y).forEach(r=>lines.push(r.parts.sort((a,b)=>a.x-b.x).map(p=>p.t).join(' ')));
+ }
+ return lines;
+}
+function reviewStatement(rows){
+ const box=$('batch'),acct=fillAcct(node('select'),'','เลือกบัญชีของสเตทเมนต์นี้'),used=new Set();
+ const list=rows.map(r=>{
+  const same=items.find(x=>!used.has(x.id)&&x.date===r.date&&Math.abs(x.amount-r.amount)<.005);if(same)used.add(same.id);
+  const w=node('div','','card'),on=node('input'),type=$('type').cloneNode(true),cat=$('cat').cloneNode(true),note=node('input'),head=node('label');
+  type.removeAttribute('id');cat.removeAttribute('id');type.prepend(new Option('เลือกประเภท',''));type.value=r.type;if(r.type==='in')cat.value='อื่นๆ';
+  on.type='checkbox';on.checked=!same;on.style.cssText='width:auto;min-height:0;margin-right:8px';note.value=r.note;
+  head.append(on,r.date+' · '+money(r.amount)+' บาท');w.append(head);
+  if(same)w.append(node('p','อาจมีอยู่แล้ว (วันที่และยอดตรงกัน) ติ๊กถ้าต้องการบันทึกเพิ่ม','warn'));
+  w.append(type,cat,note);return {r,w,on,type,cat,note};
+ });
+ const all=node('button','บันทึกรายการที่เลือก','primary'),no=node('button','ยกเลิก','drop'),msg=node('p','','warn');
+ no.onclick=()=>{clearSlips();$('status').textContent='ยกเลิกแล้ว ไม่ได้บันทึกรายการ'};
+ all.onclick=()=>{
+  const pick=list.filter(q=>q.on.checked);
+  if(!pick.length||pick.some(q=>!q.type.value)){msg.textContent=pick.length?'เลือกประเภทให้ครบก่อน':'ยังไม่ได้เลือกรายการ';return}
+  busy('กำลังบันทึก',()=>{const now=Date.now(),add=pick.map((q,i)=>{const move=q.type.value==='move',into=move&&q.r.type==='in';
+    return {id:now+i,type:q.type.value,amount:q.r.amount,date:q.r.date,cat:q.cat.value,note:q.note.value.trim(),slip:'',acct:into?'':acct.value,toAcct:into?acct.value:''}});
+   if(!store([...items,...add]))return;$('month').value=add[add.length-1].date.slice(0,7);clearSlips();render();scrollTo(0,0);$('status').textContent='บันทึก '+add.length+' รายการแล้ว'});
+ };
+ box.replaceChildren(node('p','ตรวจรายการก่อนบันทึก'),acct,...list.map(q=>q.w),msg,all,no);
+}
+$('stm').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f||$('file').disabled)return;
+ clearSlips();startLoad();
+ try{const rows=parseStatement(await pdfLines(f));
+  if(rows.length){reviewStatement(rows);$('status').textContent='พบ '+rows.length+' รายการ'}
+  else $('status').textContent='ไม่พบรายการในไฟล์นี้ อาจเป็น PDF แบบรูปภาพหรือรูปแบบที่ยังไม่รองรับ'}
+ catch(err){$('status').textContent='เปิด PDF ไม่สำเร็จ ตรวจรหัสผ่านและอินเทอร์เน็ตแล้วลองใหม่'}
+ finally{endLoad()}
 };
 const last4=v=>(v||'').split(',').map(a=>a.replace(/\D/g,'').slice(-4)).filter(Boolean).join(',');
 function b64(x){let t='';for(const c of new Uint8Array(x))t+=String.fromCharCode(c);return btoa(t)}

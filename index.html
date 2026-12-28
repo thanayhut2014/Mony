@@ -102,6 +102,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
  <input type="month" id="month" aria-label="เดือน">
  <b id="bal">0.00</b>
  <div><span id="tin"></span><span id="tout"></span></div>
+ <small id="bank" style="color:inherit"></small>
 </div>
 <nav><button id="tabHome" aria-pressed="true">บันทึก</button><button id="tabNow" aria-pressed="false">สรุป</button><button id="tabStat" aria-pressed="false">สถิติ</button><button id="tabPlan" aria-pressed="false">คุมเงิน</button><button id="tabSet" aria-pressed="false">ตั้งค่า</button></nav>
 <div id="home">
@@ -234,13 +235,14 @@ function editAccount(a){
  const box=node('div','','viewer'),f=(el,label)=>{const l=node('label',label);l.append(el);box.append(l);return el};
  const bank=f($('aBank').cloneNode(true),'ธนาคารหรือกระเป๋าเงิน'),num=f(node('input'),'เลขท้าย 4 ตัว (เว้นว่างได้)'),pp=f(node('input'),'เลขท้ายเบอร์พร้อมเพย์ (เว้นว่างได้)'),open=f(node('input'),'ยอดตั้งต้น');
  pp.inputMode='numeric';pp.value=a.pp||'';
+ const real=f(node('input'),'ยอดเงินจริงตอนนี้ตามแอปธนาคาร (ใส่เพื่อปรับให้ตรง)');real.type='number';real.inputMode='decimal';real.placeholder='ในแอปคำนวณได้ '+money(balance(a));
  bank.removeAttribute('id');if(![...bank.options].some(o=>o.value===a.bank))bank.add(new Option(a.bank));bank.value=a.bank;
  num.inputMode='numeric';num.value=a.digits||'';open.type='number';open.inputMode='decimal';open.value=a.open||0;
  const ok=node('button','บันทึกการแก้ไข','primary'),no=node('button','ยกเลิก'),msg=node('p','','warn');
  no.onclick=()=>box.remove();
  ok.onclick=()=>{const d=num.value.replace(/\D/g,'').slice(-4);
   if(num.value.trim()&&d.length<3){msg.textContent='เลขท้ายต้องมี 3–4 ตัว หรือเว้นว่างไว้';return}
-  Object.assign(a,{bank:bank.value,digits:d,pp:pp.value.replace(/\D/g,'').slice(-4),open:+open.value||0});box.remove();savePlan()};
+  Object.assign(a,{bank:bank.value,digits:d,pp:pp.value.replace(/\D/g,'').slice(-4),open:+open.value||0});if(real.value!=='')a.open=Math.round((+real.value-(balance(a)-a.open))*100)/100;box.remove();savePlan()};
  box.append(msg,ok,no);document.body.append(box);
 }
 function renderAccounts(){
@@ -252,12 +254,22 @@ function renderAccounts(){
   const ed=node('button','แก้ไขบัญชี');ed.onclick=()=>editAccount(a);
   w.append(node('strong',money(balance(a))),node('span',acctName(a.id)+(a.pp?' · พร้อมเพย์ ••'+a.pp.slice(-2):'')),node('small','ยอดตั้งต้น'),open,ed,del);return w}));
 }
-// เงินเดือนที่เข้าช่วงสิ้นเดือน นับเป็นของเดือนถัดไป (คืนค่าเป็นวันที่ที่ใช้รวมยอด)
+// รอบเงินเดือน: ทุกรายการตั้งแต่วันที่เงินเดือนเข้า นับเป็นเดือนถัดไป
+const isSalary=x=>x.type==='in'&&(x.cat==='เงินเดือน'||(plan.salMin>0&&x.amount>=plan.salMin));
+const payday=month=>items.filter(x=>x.date.startsWith(month)&&isSalary(x)&&+x.date.slice(8)>=(plan.salDay||25)).map(x=>x.date).sort()[0];
+const addMonth=(month,n)=>{const [y,m]=month.split('-').map(Number),t=y*12+m-1+n;return Math.floor(t/12)+'-'+String(t%12+1).padStart(2,'0')};
 function pd(x){
- const salary=x.type==='in'&&(x.cat==='เงินเดือน'||(plan.salMin>0&&x.amount>=plan.salMin));
- if(!salary||+x.date.slice(8)<(plan.salDay||25))return x.date;
- const [y,m]=x.date.split('-').map(Number);return (m===12?y+1:y)+'-'+String(m%12+1).padStart(2,'0')+'-01';
+ const month=x.date.slice(0,7),cut=payday(month);
+ return cut&&x.date>=cut?addMonth(month,1)+'-01':x.date;
 }
+// วันที่ทั้งหมดในรอบของเดือนนั้น
+function cycle(month){
+ const day=(m,d)=>m+'-'+String(d).padStart(2,'0'),len=m=>{const [y,n]=m.split('-').map(Number);return new Date(y,n,0).getDate()};
+ const start=payday(addMonth(month,-1))||day(month,1),stop=payday(month),out=[];
+ for(const m of [addMonth(month,-1),month])for(let d=1;d<=len(m);d++){const k=day(m,d);if(k>=start&&(stop?k<stop:m<=month))out.push(k)}
+ return out;
+}
+const thisCycle=()=>pd({date:iso(new Date()),type:'out'}).slice(0,7);
 // เงินเข้าจากบริษัท: เทียบเลขท้ายบัญชี หรือชื่อบริษัท
 function fromCo(text){
  const num=plan.coNum,name=norm(plan.coName||'');
@@ -278,6 +290,7 @@ function render(){
  $('tin').textContent='รับ '+money(sum('in'));$('tout').textContent='จ่าย '+money(sum('out'));
  stats(rows,sum('in'),sum('out'));
  renderAccounts();renderPlan();renderNow();
+ $('bank').textContent=accounts().length?'เงินในบัญชีตอนนี้ '+money(accounts().reduce((t,a)=>t+balance(a),0))+' ฿':'';
  const q=$('q').value.trim().toLowerCase(),ft=$('fType').value,fa=$('fAcct').value;
  $('list').replaceChildren(...rows.filter(x=>(!ft||x.type===ft)&&(!fa||x.acct==fa||x.toAcct==fa)&&(!q||[x.note,x.cat,x.amount,x.date].join(' ').toLowerCase().includes(q))).map(x=>{
   const li=document.createElement('li'),s=document.createElement('span'),m=document.createElement('small'),a=document.createElement('strong'),b=document.createElement('button');
@@ -333,9 +346,9 @@ function stats(rows,tin,tout){
   else if(tout>tin)tips.push('รายจ่ายมากกว่ารายรับ '+money(tout-tin)+' บาท ลองเลื่อนรายจ่ายที่ยังไม่จำเป็นออกไป');
   else{const r=Math.round((tin-tout)/tin*100);tips.push('เหลือ '+r+'% ของรายรับ'+(r<10?' ลองตั้งเป้ากันเงินออมไว้ทันทีที่เงินเข้า':' ลองโอนส่วนที่เหลือบางส่วนเข้าบัญชีออม'))}
   if(cats.length&&cats[0][1]/tout>=0.4)tips.push('หมวด '+cats[0][0]+' เป็น '+Math.round(cats[0][1]/tout*100)+'% ของรายจ่าย ลองตั้งงบต่อสัปดาห์ให้หมวดนี้');
-  const prev=data[4][2],now=new Date(),current=month===iso(now).slice(0,7);
+  const prev=data[4][2],now=new Date(),current=month===thisCycle();
   if(prev&&tout>prev)tips.push('จ่ายมากกว่าเดือนก่อนแล้ว '+money(tout-prev)+' บาท ดูรายการก้อนใหญ่ว่าเกิดครั้งเดียวหรือเกิดประจำ');
-  if(current&&tin>tout){const left=new Date(y,m,0).getDate()-now.getDate()+1;tips.push('ถ้าจะไม่ให้เกินรายรับที่บันทึกไว้ ใช้ได้ไม่เกินวันละประมาณ '+money((tin-tout)/left)+' บาท จนสิ้นเดือน')}
+  if(current&&tin>tout){const ds=cycle(month),left=ds.length-ds.indexOf(iso(now));tips.push('ถ้าจะไม่ให้เกินรายรับที่บันทึกไว้ ใช้ได้ไม่เกินวันละประมาณ '+money((tin-tout)/left)+' บาท จนสิ้นเดือน')}
   const other=cats.find(c=>c[0]==='อื่นๆ');
   if(other&&other[1]/tout>0.25)tips.push('หมวด อื่นๆ ค่อนข้างสูง เลือกหมวดให้ตรงขึ้น จะเห็นว่าเงินไปไหน');
  }
@@ -352,7 +365,7 @@ let plan={goal:0,budget:{},bills:[]};
 try{plan={...plan,...JSON.parse(localStorage.getItem('money-plan'))}}catch(e){}
 function savePlan(){try{localStorage.setItem('money-plan',JSON.stringify(plan))}catch(e){$('pmsg').textContent='บันทึกการตั้งค่าไม่ได้'}render()}
 const node=(t,x,c)=>{const e=document.createElement(t);e.textContent=x||'';if(c)e.className=c;return e};
-const spent=(month,cat)=>items.filter(x=>x.type==='out'&&x.date.startsWith(month)&&(!cat||x.cat===cat)).reduce((a,x)=>a+x.amount,0);
+const spent=(month,cat)=>items.filter(x=>x.type==='out'&&pd(x).startsWith(month)&&(!cat||x.cat===cat)).reduce((a,x)=>a+x.amount,0);
 function renderNow(){
  const today=iso(new Date()),period=$('period').value||'month',manual=plan.mode==='manual';
  $('pDay').hidden=period!=='day';$('pMonth').hidden=period!=='month';$('pYear').hidden=period!=='year';
@@ -370,12 +383,12 @@ function renderNow(){
  g.append(node('span','รายรับ'),node('span',money(tin),'in'),node('span','รายจ่าย'),node('span',money(tout),'out'),node('span','คงเหลือ','big'),node('span',money(tin-tout),'big '+(tin<tout?'out':'in')));
  t.append(g,node('small','หน่วยบาท จาก '+list.filter(x=>x.type!=='move').length+' รายการ ไม่นับการโอนบัญชีตัวเอง'));
  if(period!=='year'){
-  const month=key.slice(0,7),[y,m]=month.split('-').map(Number),last=new Date(y,m,0).getDate();
-  const rows=items.filter(x=>x.type==='out'&&x.date.startsWith(month)),income=sum(items.filter(x=>pd(x).startsWith(month)),'in');
+  const month=period==='day'?pd({date:key,type:'out'}).slice(0,7):key,days=cycle(month),last=days.length;
+  const rows=items.filter(x=>x.type==='out'&&pd(x).startsWith(month)),income=sum(items.filter(x=>pd(x).startsWith(month)),'in');
   let limit=manual?(plan.monthly||(plan.daily||0)*last):Math.max(0,income-plan.goal),used=tout,ready=manual?!!(plan.daily||plan.monthly):income>0;
   if(period==='day'){
-   const d=+key.slice(8),fixed=rows.filter(x=>x.billId).reduce((a,x)=>a+x.amount,0)+plan.bills.filter(b=>!items.some(x=>x.billId===b.id&&x.paidFor===month)).reduce((a,b)=>a+b.amount,0);
-   const before=rows.filter(x=>!x.billId&&+x.date.slice(8)<d).reduce((a,x)=>a+x.amount,0);
+   const d=days.indexOf(key)+1,fixed=rows.filter(x=>x.billId).reduce((a,x)=>a+x.amount,0)+plan.bills.filter(b=>!items.some(x=>x.billId===b.id&&x.paidFor===month)).reduce((a,b)=>a+b.amount,0);
+   const before=rows.filter(x=>!x.billId&&x.date<key).reduce((a,x)=>a+x.amount,0);
    limit=manual&&plan.daily?plan.daily:Math.max(0,(limit-fixed-before)/(last-d+1));
    used=rows.filter(x=>!x.billId&&x.date===key).reduce((a,x)=>a+x.amount,0);
   }
@@ -403,7 +416,7 @@ function renderNow(){
 }
 for(const id of ['period','pDay','pMonth','pYear'])$(id).onchange=renderNow;
 function renderPlan(){
- const month=$('month').value||iso(new Date()).slice(0,7),[y,m]=month.split('-').map(Number),today=iso(new Date()),last=new Date(y,m,0).getDate();
+ const month=$('month').value||iso(new Date()).slice(0,7),[y,m]=month.split('-').map(Number),today=iso(new Date()),last=new Date(y,m,0).getDate(),dates=cycle(month),left_days=dates.length-dates.indexOf(today);
  const income=items.filter(x=>x.type==='in'&&pd(x).startsWith(month)).reduce((a,x)=>a+x.amount,0),out=spent(month);
  const paid=b=>items.some(x=>x.billId===b.id&&x.paidFor===month);
  const unpaid=plan.bills.filter(b=>!paid(b)).reduce((a,b)=>a+b.amount,0),free=income-out-unpaid-plan.goal;
@@ -412,12 +425,12 @@ function renderPlan(){
  if(manual){
   if(!plan.daily&&!plan.monthly)tips.push('กรอกวงเงินต่อวันหรือต่อเดือนก่อน');
   if(plan.monthly)tips.push(out>plan.monthly?'เกินวงเงินเดือน '+money(out-plan.monthly)+' บาท':'วงเงินเดือนเหลือ '+money(plan.monthly-out)+' บาท');
-  if(plan.daily&&month===today.slice(0,7)){const v=items.filter(x=>x.type==='out'&&!x.billId&&x.date===today).reduce((a,x)=>a+x.amount,0);tips.push(v>plan.daily?'วันนี้เกินวงเงิน '+money(v-plan.daily)+' บาท':'วันนี้ใช้ได้อีก '+money(plan.daily-v)+' บาท')}
+  if(plan.daily&&month===thisCycle()){const v=items.filter(x=>x.type==='out'&&!x.billId&&x.date===today).reduce((a,x)=>a+x.amount,0);tips.push(v>plan.daily?'วันนี้เกินวงเงิน '+money(v-plan.daily)+' บาท':'วันนี้ใช้ได้อีก '+money(plan.daily-v)+' บาท')}
  }
  else if(!income)tips.push('บันทึกรายรับของเดือนนี้ก่อน จึงจะคำนวณเงินที่ใช้ได้');
  else if(free<0)tips.push('เกินแผน '+money(-free)+' บาท ชะลอรายจ่ายที่ไม่จำเป็น หรือปรับเป้าออม');
  else{tips.push('ใช้ได้อีก '+money(free)+' บาท หลังกันเงินออมและบิลที่ยังไม่จ่าย');
-  if(month===today.slice(0,7))tips.push('เฉลี่ยวันละ '+money(free/(last-+today.slice(8)+1))+' บาท จนสิ้นเดือน')}
+  if(month===thisCycle())tips.push('เฉลี่ยวันละ '+money(free/left_days)+' บาท จนสิ้นเดือน')}
  for(const c of CATS){const b=plan.budget[c],v=spent(month,c);if(b&&v>b)tips.push(c+' เกินงบ '+money(v-b)+' บาท');else if(b&&v>=b*.8)tips.push(c+' ใช้ไป '+Math.round(v/b*100)+'% ของงบแล้ว')}
  if(month===today.slice(0,7))for(const b of plan.bills){const d=Math.min(b.day,last)-+today.slice(8);if(!paid(b)&&d<=5)tips.push(b.name+(d<0?' เลยกำหนดแล้ว':d===0?' ครบกำหนดวันนี้':' ครบกำหนดในอีก '+d+' วัน'))}
  if(out){const fund=out*3;tips.push('เป้าเงินสำรองฉุกเฉินเบื้องต้น (3 เท่าของรายจ่ายเดือนนี้) ประมาณ '+money(fund)+' บาท')}
@@ -443,16 +456,18 @@ function renderPlan(){
   row.append(pay,del);w.append(node('span',b.name+' '+money(b.amount)+' บาท ทุกวันที่ '+b.day),row);return w}));
 }
 function limitCharts(month,y,m,last,today,income,unpaid){
- const rows=items.filter(x=>x.type==='out'&&x.date.startsWith(month));
+ const rows=items.filter(x=>x.type==='out'&&pd(x).startsWith(month)),dates=cycle(month),len=dates.length;
  const fixed=rows.filter(x=>x.billId).reduce((a,x)=>a+x.amount,0)+unpaid;
  let left=income-plan.goal-fixed;
- const now=month===today.slice(0,7)?+today.slice(8):month<today.slice(0,7)?last:0;
- const days=[];let todayLimit=0;
- for(let d=1;d<=last;d++){
-  const limit=plan.mode==='manual'?(plan.daily||Math.max(0,((plan.monthly||0)-fixed-rows.filter(x=>!x.billId&&+x.date.slice(8)<d).reduce((a,x)=>a+x.amount,0))/(d<=now||!now?last-d+1:last-now))):Math.max(0,left/(d<=now||!now?last-d+1:last-now));
-  const used=rows.filter(x=>!x.billId&&+x.date.slice(8)===d).reduce((a,x)=>a+x.amount,0);
-  days.push({d,limit,used});left-=used;
- }
+ const cur=thisCycle(),now=month===cur?dates.indexOf(today)+1:month<cur?len:0;
+ const days=[];
+ dates.forEach((date,i)=>{
+  const d=i+1,rest=d<=now||!now?len-d+1:len-now;
+  const before=rows.filter(x=>!x.billId&&x.date<date).reduce((a,x)=>a+x.amount,0);
+  const limit=plan.mode==='manual'?(plan.daily||Math.max(0,((plan.monthly||0)-fixed-before)/rest)):Math.max(0,left/rest);
+  const used=rows.filter(x=>!x.billId&&x.date===date).reduce((a,x)=>a+x.amount,0);
+  days.push({d:+date.slice(8),limit,used});left-=used;
+ });
  if(plan.mode==='manual'?!(plan.daily||plan.monthly):!income){$('daily').replaceChildren(node('p',plan.mode==='manual'?'กรอกวงเงินก่อน':'บันทึกรายรับของเดือนนี้ก่อน'))}
  else{
   const max=Math.max(1,...days.flatMap(x=>[x.limit,x.used])),box=node('div','','days'),info=node('p','แตะแท่งเพื่อดูตัวเลขของวันนั้น');
@@ -460,7 +475,7 @@ function limitCharts(month,y,m,last,today,income,unpaid){
    b.setAttribute('aria-label','วันที่ '+x.d);bar.style.height=x.used/max*100+'%';mark.style.bottom=x.limit/max*100+'%';b.append(bar,mark);
    b.onclick=()=>info.textContent='วันที่ '+x.d+': ใช้ได้ '+money(x.limit)+' ใช้ไป '+money(x.used)+(x.used>x.limit?' เกิน '+money(x.used-x.limit):' เหลือ '+money(x.limit-x.used));
    box.append(b)});
-  $('daily').replaceChildren(box,node('small','วันที่ 1 ถึง '+last+' เส้นคือวงเงินต่อวัน แท่งคือใช้จริง (แดง = เกิน) ไม่รวมบิลประจำ'),info);
+  $('daily').replaceChildren(box,node('small','เรียงตามวันในรอบเงินเดือน เส้นคือวงเงินต่อวัน แท่งคือใช้จริง (แดง = เกิน) ไม่รวมบิลประจำ'),info);
  }
  const data=[5,4,3,2,1,0].map(i=>{const k=iso(new Date(y,m-1-i,1)).slice(0,7);
   const inc=items.filter(x=>x.type==='in'&&pd(x).startsWith(k)).reduce((a,x)=>a+x.amount,0);
@@ -813,7 +828,7 @@ function applyCo(){
 }
 $('coNum').onchange=()=>{plan.coNum=$('coNum').value.replace(/\D/g,'').slice(-4);if(plan.coNum.length<3)plan.coNum='';$('coNum').value=plan.coNum;savePlan();applyCo()};
 $('coName').onchange=()=>{plan.coName=$('coName').value.trim();savePlan();applyCo()};
-trimDigits();savePlan();showLock();
+$('month').value=thisCycle();trimDigits();savePlan();showLock();
 $('busy').hidden=true;
 </script>
 </body>

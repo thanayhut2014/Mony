@@ -130,7 +130,9 @@ li{flex-wrap:wrap}li span{min-width:45%}
 </div>
 <div id="settings" hidden>
 <h2>ชื่อของคุณบนสลิป</h2><input id="myName" placeholder="ชื่อ นามสกุล (หลายแบบคั่นด้วย , )" aria-label="ชื่อของคุณบนสลิป">
-<div class="row"><button id="recheck">ตรวจประเภทสลิปที่บันทึกแล้วใหม่</button></div><p id="rmsg" role="status"></p>
+<div class="row"><input id="myAcct" inputmode="numeric" placeholder="เลขท้ายบัญชี/พร้อมเพย์ เช่น 7613" aria-label="เลขท้ายบัญชี"></div>
+<small>ใส่เลข 4 ตัวตามที่เห็นบนสลิป หลายบัญชีคั่นด้วย ,</small>
+<div class="row"><button id="recheck">ตรวจประเภทสลิปที่บันทึกแล้วใหม่</button></div><p id="rmsg" role="status"></p><details id="rawSample" hidden><summary>ข้อความที่อ่านได้จากใบที่แยกไม่ได้</summary><pre style="white-space:pre-wrap;font-size:12px"></pre></details>
 <h2>เป้าออมและงบต่อเดือน (บาท)</h2><div id="budgets"></div>
 <h2>บิลประจำ</h2><div id="bills"></div>
 <div class="row"><input id="bName" placeholder="ชื่อบิล" aria-label="ชื่อบิล"></div>
@@ -453,7 +455,19 @@ function nameSpots(t,names){
  }
  return spots.sort((a,b)=>a-b);
 }
-function guessType(text,name){
+// เลขบัญชีที่ปิดบางส่วน บรรทัดแรกคือผู้โอน บรรทัดถัดไปคือผู้รับ
+function byAccount(text,acct){
+ const mine=(acct||'').split(',').map(a=>a.replace(/\D/g,'')).filter(a=>a.length>=3);
+ const hits=text.split('\n').filter(l=>/[x×*]{2,}/i.test(l)&&/\d{3}/.test(l.replace(/[\s-]/g,''))).map(l=>mine.some(a=>l.replace(/\D/g,'').includes(a)));
+ const from=!!hits[0],to=hits.slice(1).some(Boolean);
+ return from&&to?'move':from?'out':to?'in':null;
+}
+// รวมผลจากเลขกับชื่อ ถ้าชี้คนละฝั่ง แปลว่าเป็นของเราทั้งสองฝั่ง
+function guessType(text,name,acct){
+ const n=byAccount(text,acct),m=byName(text,name);
+ return n&&m&&n!==m?'move':n||m;
+}
+function byName(text,name){
  const t=norm(text),spots=nameSpots(t,name||'');
  const mask=t.search(/[x×*]{2,}/),to=t.search(/ไปยง|ไปที|ผรบ|\nto/);
  const split=mask>=0?mask:to;
@@ -465,24 +479,26 @@ function guessType(text,name){
 $('myName').value=plan.myName||'';
 async function recheck(){
  const list=items.filter(x=>x.slip&&x.hasImg);
- if(!plan.myName){$('rmsg').textContent='ใส่ชื่อบัญชีก่อน';return}
+ if(!plan.myName&&!plan.myAcct){$('rmsg').textContent='ใส่ชื่อบัญชีหรือเลขท้ายบัญชีก่อน';return}
  if(!list.length){$('rmsg').textContent='ยังไม่มีสลิปที่บันทึกไว้';return}
  if($('file').disabled)return;
- const types=new Map();let unknown=0;
+ const types=new Map();let unknown=0,sample='';$('rawSample').hidden=true;
  startLoad();$('rmsg').textContent='';
  $('recheck').before($('load'));
  try{
   for(let i=0;i<list.length;i++){
-   try{const blob=await idb('readonly',o=>o.get(list[i].slip)),g=guessType((await ocr(blob,i,list.length)).text,plan.myName);
-    if(g)types.set(list[i].id,g);else unknown++}
+   try{let text;const blob=await idb('readonly',o=>o.get(list[i].slip)),g=guessType(text=(await ocr(blob,i,list.length)).text,plan.myName,plan.myAcct);
+    if(g)types.set(list[i].id,g);else{unknown++;sample=sample||text}}
    catch(e){unknown++}
   }
   let changed=0;
   const next=items.map(x=>{const t=types.get(x.id);if(!t||t===x.type)return x;changed++;return {...x,type:t,cat:t==='in'?'อื่นๆ':x.cat}});
-  if(store(next)){render();$('rmsg').textContent='ตรวจ '+list.length+' ใบ เปลี่ยนประเภท '+changed+' รายการ อ่านชื่อไม่เจอ '+unknown+' ใบ'}
+  if(store(next)){render();$('rmsg').textContent='ตรวจ '+list.length+' ใบ เปลี่ยนประเภท '+changed+' รายการ แยกไม่ได้ '+unknown+' ใบ';if(sample){$('rawSample').hidden=false;$('rawSample').lastElementChild.textContent=sample}}
  }finally{endLoad();$('preview').before($('load'))}
 }
 $('recheck').onclick=recheck;
+$('myAcct').value=plan.myAcct||'';
+$('myAcct').onchange=()=>{plan.myAcct=$('myAcct').value.trim();savePlan();if(plan.myAcct)recheck()};
 $('myName').onchange=()=>{plan.myName=$('myName').value.trim();savePlan();if(plan.myName){recheck()}};
 function findDate(text){
  const M=['มค','กพ','มีค','เมย','พค','มิย','กค','สค','กย','ตค','พย','ธค'];
@@ -512,7 +528,7 @@ async function scanMany(files){
     card.className='card';if(isText){img.textContent=f;img.style.cssText='max-height:120px;overflow:auto;white-space:pre-wrap;font-size:12px'}else{img.src=URL.createObjectURL(f);img.alt='สลิปใบที่ '+(i+1);img.style.cssText='max-height:180px;max-width:100%'}
     amount.type='number';amount.step='0.01';amount.inputMode='decimal';amount.placeholder='จำนวนเงิน';amount.value=amt?amt.toFixed(2):'';
     date.type='date';date.value=findDate(data.text)||iso(isText?new Date():new Date(f.lastModified));
-    type.removeAttribute('id');const guess=guessType(data.text,plan.myName);type.prepend(new Option('เลือกประเภท',''));type.value=guess||'';if(guess==='in')cat.value='อื่นๆ';
+    type.removeAttribute('id');const guess=guessType(data.text,plan.myName,plan.myAcct);type.prepend(new Option('เลือกประเภท',''));type.value=guess||'';if(guess==='in')cat.value='อื่นๆ';
     const raw=el('details');raw.append(el('summary','ข้อความที่อ่านได้'),el('pre',data.text));raw.lastChild.style.cssText='white-space:pre-wrap;font-size:12px';
     const flag=el('p',guess?'ตั้งอัตโนมัติ: '+{in:'รายรับ',out:'รายจ่าย',move:'โอนบัญชีตัวเอง (ไม่นับยอด)'}[guess]:plan.myName?'ไม่พบชื่อบัญชีในสลิป กรุณาเลือกประเภทเอง':'ยังไม่ได้ตั้งชื่อบัญชี (ตั้งค่า) กรุณาเลือกประเภทเอง');cat.removeAttribute('id');note.placeholder='บันทึกช่วยจำ';
     const item={slip,amount,date,type,cat,note};

@@ -75,9 +75,20 @@ li{flex-wrap:wrap}li span{min-width:45%}
 .tot span:nth-child(even){text-align:right}.tot .big{font-size:24px;font-weight:700;border-top:1px solid var(--line);padding-top:6px}
 .line{display:flex;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
 .line span:first-child{min-width:0;overflow-wrap:anywhere}
+.ball{width:60px;height:64px;margin:0 auto;position:relative}
+.ball i,.ball s{position:absolute;left:50%;text-decoration:none;border-radius:50%}
+.ball i{width:18px;height:18px;margin-left:-9px;bottom:10px;background:#fff;animation:hop .55s cubic-bezier(.3,0,.7,1) infinite alternate}
+.ball s{width:30px;height:7px;margin-left:-15px;bottom:0;background:#777;animation:shade .55s cubic-bezier(.3,0,.7,1) infinite alternate}
+@keyframes hop{from{transform:translateY(-36px)}to{transform:translateY(0) scale(1.15,.85)}}
+@keyframes shade{from{transform:scale(.6);opacity:.35}to{transform:scale(1);opacity:.8}}
+@media(prefers-reduced-motion:reduce){.ball i,.ball s{animation-duration:1.4s}}
+.tile{background:#141414;color:#fff;border-radius:20px;padding:16px;text-align:center;min-width:150px}
+#busy{position:fixed;inset:0;z-index:20;display:grid;place-content:center;background:rgba(0,0,0,.45)}
+#busy[hidden]{display:none}
 </style>
 </head>
 <body>
+<div id="busy" role="status"><div class="tile"><div class="ball" aria-hidden="true"><i></i><s></s></div><div id="busyText">กำลังโหลด</div></div></div>
 <main>
 <div class="sum">
  <input type="month" id="month" aria-label="เดือน">
@@ -89,7 +100,7 @@ li{flex-wrap:wrap}li span{min-width:45%}
 <section>
  <label class="pick primary">อ่านจากสลิป (เลือกได้หลายใบ)<input type="file" id="file" accept="image/*" multiple hidden></label>
  <p id="status">เลือกรูปสลิป หรือกรอกเองด้านล่าง</p>
- <div id="load" role="status" hidden><div id="loadText"></div><progress id="loadBar" max="100" value="0"></progress><small id="loadTime"></small></div>
+ <div id="load" role="status" hidden><div class="tile"><div class="ball" aria-hidden="true"><i></i><s></s></div></div><div id="loadText"></div><progress id="loadBar" max="100" value="0"></progress><small id="loadTime"></small></div>
  <img id="preview" alt="รูปสลิป" hidden>
  <textarea id="paste" rows="3" placeholder="วางข้อความจากคำสั่งลัดที่นี่" aria-label="ข้อความจากคำสั่งลัด"></textarea>
  <button id="readPaste">อ่านข้อความที่วาง</button>
@@ -159,11 +170,18 @@ async function showSlip(key){
  close.onclick=()=>{URL.revokeObjectURL(img.src);box.remove()};box.append(close,img);document.body.append(box);
 }
 const slipButton=x=>{const b=document.createElement('button');b.textContent='ดูสลิป';b.onclick=()=>showSlip(x.slip);return b};
+const writes=[];let working=false;
+async function busy(text,job){
+ if(working)return;working=true;$('busyText').textContent=text;$('busy').hidden=false;document.activeElement.blur();
+ const t=Date.now();
+ try{await new Promise(ok=>setTimeout(ok,50));await job();await Promise.all(writes.splice(0))}
+ finally{await new Promise(ok=>setTimeout(ok,Math.max(0,700-(Date.now()-t))));$('busy').hidden=true;working=false}
+}
 function store(next){
  const fresh=next.filter(x=>pending.has(x.slip)&&!items.includes(x));
  fresh.forEach(x=>x.hasImg=true);
  try{localStorage.setItem(KEY,JSON.stringify(next));items=next;
-  fresh.forEach(x=>{keepImage(x.slip,pending.get(x.slip));pending.delete(x.slip)});
+  fresh.forEach(x=>{writes.push(keepImage(x.slip,pending.get(x.slip)));pending.delete(x.slip)});
   return true}
  catch(e){$('status').textContent='บันทึกไม่ได้ ตรวจพื้นที่เครื่องหรือปิดโหมดส่วนตัว';return false}
 }
@@ -331,7 +349,7 @@ function renderPlan(){
   const w=node('div','','item'),row=node('div','','row'),pay=node('button',paid(b)?'จ่ายแล้ว':'บันทึกว่าจ่าย'),del=node('button','ลบบิล');
   pay.disabled=paid(b);
   pay.onclick=()=>{const date=month===today.slice(0,7)?today:month+'-'+String(Math.min(b.day,last)).padStart(2,'0');
-   if(store([...items,{id:Date.now(),type:'out',amount:b.amount,date,cat:'บิล/ค่าบ้าน',note:b.name,slip:'',billId:b.id,paidFor:month}]))render()};
+   busy('กำลังบันทึก',()=>{if(store([...items,{id:Date.now(),type:'out',amount:b.amount,date,cat:'บิล/ค่าบ้าน',note:b.name,slip:'',billId:b.id,paidFor:month}]))render()})};
   del.onclick=()=>{if(confirm('ลบบิล '+b.name+' ?')){plan.bills=plan.bills.filter(x=>x!==b);savePlan()}};
   row.append(pay,del);w.append(node('span',b.name+' '+money(b.amount)+' บาท ทุกวันที่ '+b.day),row);return w}));
 }
@@ -377,7 +395,7 @@ $('restore').onchange=async e=>{const f=e.target.files[0];if(!f)return;e.target.
  try{const d=JSON.parse(await f.text());
   if(!Array.isArray(d.items)||!d.items.every(x=>x.amount>0&&typeof x.date==='string'&&['in','out','move'].includes(x.type))||!d.plan||!Array.isArray(d.plan.bills))throw 0;
   if(!confirm('แทนที่ข้อมูลในเครื่องด้วยไฟล์สำรอง ?'))return;
-  if(store(d.items)){plan={goal:0,budget:{},...d.plan};savePlan();$('pmsg').textContent='กู้คืนแล้ว'}
+  await busy('กำลังกู้คืน',()=>{if(store(d.items)){plan={goal:0,budget:{},...d.plan};savePlan();$('pmsg').textContent='กู้คืนแล้ว'}});
  }catch(err){$('pmsg').textContent='ไฟล์สำรองไม่ถูกต้อง'}};
 let worker,onOcr=()=>{},timer;
 function getWorker(){
@@ -460,9 +478,11 @@ async function scanMany(files){
    const all=el('button','บันทึกทั้งหมด');all.className='primary';
    all.onclick=()=>{
     if(queue.some(q=>!(+q.amount.value>0)||!q.date.value)){$('status').textContent='มีใบที่ยังไม่มียอดหรือวันที่ กรอกให้ครบก่อน';return}
+    busy('กำลังบันทึก',()=>{
     const now=Date.now(),add=queue.map((q,i)=>({id:now+i,type:q.type.value,amount:+q.amount.value,date:q.date.value,cat:q.cat.value,note:q.note.value.trim(),slip:q.slip}));
     if(!store([...items,...add]))return;
     $('month').value=add[add.length-1].date.slice(0,7);box.replaceChildren();$('status').textContent='บันทึก '+add.length+' รายการแล้ว';render();
+    });
    };
    box.append(all);
   }
@@ -494,7 +514,7 @@ $('file').onchange=async e=>{
  }catch(err){$('status').textContent='อ่านสลิปไม่สำเร็จ ตรวจอินเทอร์เน็ต หรือกรอกเอง'}
  endLoad();
 };
-$('save').onclick=()=>{
+const saveOne=()=>{
  const amount=+$('amount').value,date=$('date').value;
  if(!(amount>0)||!date){$('status').textContent='กรอกจำนวนเงินและวันที่ก่อน';return}
  if(!store([...items,{id:Date.now(),type:$('type').value,amount,date,cat:$('cat').value,note:$('note').value.trim(),slip:slipHash}]))return;
@@ -502,6 +522,7 @@ $('save').onclick=()=>{
  $('month').value=date.slice(0,7);const limit=plan.budget[$('cat').value],over=$('type').value==='out'&&limit&&spent(date.slice(0,7),$('cat').value)>limit;
  $('status').textContent='บันทึกรายการแล้ว'+(over?' หมวดนี้เกินงบแล้ว':'');render();
 };
+$('save').onclick=()=>+$('amount').value>0&&$('date').value?busy('กำลังบันทึก',saveOne):saveOne();
 $('month').onchange=render;
 $('export').onclick=async()=>{
  const q=v=>{v=String(v);if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'};
@@ -511,6 +532,7 @@ $('export').onclick=async()=>{
  const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click();
 };
 render();
+$('busy').hidden=true;
 </script>
 </body>
 </html>

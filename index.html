@@ -223,13 +223,26 @@ function editItem(x){
   if(store(items.map(y=>y.id===x.id?{...y,type:type.value,amount:+amount.value,date:date.value,cat:cat.value,note:note.value.trim(),acct:acct.value,toAcct:type.value==='move'?to.value:''}:y))){box.remove();render()}};
  box.append(msg,ok,no);document.body.append(box);
 }
+function editAccount(a){
+ const box=node('div','','viewer'),f=(el,label)=>{const l=node('label',label);l.append(el);box.append(l);return el};
+ const bank=f($('aBank').cloneNode(true),'ธนาคารหรือกระเป๋าเงิน'),num=f(node('input'),'เลขท้าย 4 ตัว (เว้นว่างได้)'),open=f(node('input'),'ยอดตั้งต้น');
+ bank.removeAttribute('id');if(![...bank.options].some(o=>o.value===a.bank))bank.add(new Option(a.bank));bank.value=a.bank;
+ num.inputMode='numeric';num.value=a.digits||'';open.type='number';open.inputMode='decimal';open.value=a.open||0;
+ const ok=node('button','บันทึกการแก้ไข','primary'),no=node('button','ยกเลิก'),msg=node('p','','warn');
+ no.onclick=()=>box.remove();
+ ok.onclick=()=>{const d=num.value.replace(/\D/g,'').slice(-4);
+  if(num.value.trim()&&d.length<3){msg.textContent='เลขท้ายต้องมี 3–4 ตัว หรือเว้นว่างไว้';return}
+  Object.assign(a,{bank:bank.value,digits:d,open:+open.value||0});box.remove();savePlan()};
+ box.append(msg,ok,no);document.body.append(box);
+}
 function renderAccounts(){
  for(const [id,label] of [['acct'],['toAcct','บัญชีปลายทาง'],['fAcct','ทุกบัญชี']])fillAcct($(id),$(id).value,label);
  $('accounts').replaceChildren(...accounts().map(a=>{const w=node('div','','item'),open=node('input'),del=node('button','ลบบัญชี');
   open.type='number';open.value=a.open||0;open.setAttribute('aria-label','ยอดตั้งต้น '+acctName(a.id));
   open.onchange=()=>{a.open=+open.value||0;savePlan()};
   del.onclick=()=>{if(confirm('ลบบัญชี '+acctName(a.id)+' ?')){plan.accounts=accounts().filter(b=>b!==a);savePlan()}};
-  w.append(node('strong',money(balance(a))),node('span',acctName(a.id)),node('small','ยอดตั้งต้น'),open,del);return w}));
+  const ed=node('button','แก้ไขบัญชี');ed.onclick=()=>editAccount(a);
+  w.append(node('strong',money(balance(a))),node('span',acctName(a.id)),node('small','ยอดตั้งต้น'),open,ed,del);return w}));
 }
 function store(next){
  const fresh=next.filter(x=>pending.has(x.slip)&&!items.includes(x));
